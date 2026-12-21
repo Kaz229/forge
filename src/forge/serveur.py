@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, equipe
+from . import __version__, equipe, synchro
 from .atelier import Atelier
 from .depots import branche_courante, changements, detail_commit, historique_git, lire_claude_md, nouveau_depot, racine, trouver_depots
 from .garde import verifier_commande
@@ -144,6 +144,22 @@ def voir_commit(depot: str, empreinte: str) -> dict:
         return detail_commit(_chemin(depot), empreinte)
     except ValueError as e:
         raise HTTPException(404, str(e)) from e
+
+
+# ——— Synchro avec le distant (Pull et Push lancés par l'utilisateur, hors garde) ———
+@app.get("/api/synchro")
+async def voir_synchro(depot: str, fetch: bool = False) -> dict:
+    return await asyncio.to_thread(synchro.etat, _chemin(depot), fetch)
+
+
+@app.post("/api/synchro/pull")
+async def tirer(donnees: dict) -> dict:
+    return await asyncio.to_thread(synchro.tirer, _chemin(str(donnees.get("depot", ""))))
+
+
+@app.post("/api/synchro/push")
+async def pousser(donnees: dict) -> dict:
+    return await asyncio.to_thread(synchro.pousser, _chemin(str(donnees.get("depot", ""))))
 
 
 @app.get("/api/claude-md")
