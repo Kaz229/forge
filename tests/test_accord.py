@@ -42,3 +42,16 @@ def test_refus_sans_demander():
 def test_commande_ordinaire_passe():
     sortie = asyncio.run(Atelier(Path("."), [])._garde_bash({"tool_input": {"command": "ls"}}, None, None))
     assert sortie == {}
+
+
+def test_mode_plan_seul_bloque_ecriture_et_delegation():
+    atelier = Atelier(Path("."), [])
+
+    def decision(outil):
+        sortie = asyncio.run(atelier._garde_plan({"tool_name": outil}, None, None))
+        return sortie.get("hookSpecificOutput", {}).get("permissionDecision")
+
+    assert decision("Edit") is None
+    atelier.plan_seul = True
+    assert [decision(o) for o in ("Edit", "Write", "Agent", "Task")] == ["deny"] * 4
+    assert decision("Read") is None and decision("mcp__forge__planifier") is None

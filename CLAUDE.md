@@ -4,11 +4,14 @@ App web locale : choisir un dépôt git, discuter avec un agent principal (Claud
 
 ## Architecture
 
-- `depots.py` : repère les dépôts git sous `FORGE_RACINE`.
-- `equipe.py` : charge les agents spécialisés depuis `agents/*.md` (ajout sans toucher au code).
+- `depots.py` : repère les dépôts git sous `FORGE_RACINE`, lit leurs changements (diff) et leur CLAUDE.md, clone ou crée un dépôt.
+- `equipe.py` : agents communs (`agents/*.md`) et propres à un dépôt (`agents/projets/<dépôt>/*.md`).
+- `points.py` : photo git du dossier avant chaque demande (index jetable, ref `refs/forge/points/<id>`) et retour à cette photo. Le rembobinage du SDK ne couvre pas les sous-agents : ne pas y revenir.
+- `historique.py` : journal des événements par dépôt et sessions Claude, dans `data/` (`FORGE_DONNEES`).
 - `atelier.py` : une session `ClaudeSDKClient` par dépôt (reprise avec `resume` quand l'équipe change) ; outil maison `planifier` ; `Traducteur` change les messages du SDK en événements (texte, outil, plan, tache, delegation, retour, accord, refus, usage, fin, repos) et répartit le coût par agent.
 - `garde.py` : décision sur chaque commande Bash (passe, refus, ou accord de l'utilisateur), appliquée par un hook `PreToolUse` qui connaît l'agent.
-- `serveur.py` : FastAPI, `GET /api/etat`, `POST/PUT/DELETE /api/agents`, WebSocket `/ws?depot=…` ; page dans `web/`. Usage Claude gardé dans `data/usage.json`.
+- `serveur.py` : FastAPI ; une `Salle` par dépôt (atelier + journal + pages connectées), le travail continue sans page. API : `/api/etat`, `/api/agents`, `/api/changements`, `/api/claude-md`, `/api/garde`, `/api/depots`, WebSocket `/ws?depot=…` (envoie d'abord `historique`). Page dans `web/` (trois colonnes).
+- Mode plan seul : préfixe de consigne + hook `PreToolUse` qui refuse écriture et délégation. Plafond : coût estimé (jetons × prix, calé sur les coûts réels) comparé au plafond, puis `interrupt`.
 - Les agents tournent en arrière-plan : leur fin vient des messages de tâche du SDK, pas du résultat de l'outil Agent.
 - Tout tourne en local sur `127.0.0.1:8680` (entrée `forge` dans `launch.json`).
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import itertools
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -31,12 +32,23 @@ from claude_agent_sdk import (
 from .depots import branche_courante, racine
 from .equipe import Membre
 from .garde import verifier_commande
+from .points import creer_point, oublier_points, revenir
 
 PRINCIPAL = "principal"
 OUTILS_DELEGATION = {"Agent", "Task"}
 OUTIL_PLAN = "mcp__forge__planifier"
 OUTILS_MASQUES = {OUTIL_PLAN, "ToolSearch"}  # mécanique interne, sans intérêt dans le fil
 DELAI_ACCORD_S = 15 * 60
+OUTILS_QUI_MODIFIENT = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+
+PREFIXE_PLAN = """\
+[Mode plan seul] N'exécute rien. Lis le code seulement si c'est nécessaire pour planifier, \
+puis appelle l'outil planifier avec les tâches et l'agent de chacune. Termine par trois lignes : \
+ce qui peut tourner en parallèle, ce qui demandera mon accord (push, PR…), et le volume de travail \
+estimé (petit, moyen, gros). Ne délègue pas et ne modifie aucun fichier : j'enverrai « Lance le plan » \
+si je suis d'accord.
+
+Demande : """
 
 Emettre = Callable[[dict[str, Any]], Awaitable[None]]
 
@@ -136,6 +148,8 @@ class Traducteur:
         self.taches_sdk: dict[str, str] = {}  # id de tâche du SDK → id de l'appel Agent (agents en arrière-plan)
         self.rendus: set[str] = set()  # délégations déjà rendues
         self.session_id: str | None = None
+        self.estime = 0.0  # coût estimé de l'échange en cours, pour le plafond
+        self.propose = False  # mode plan seul : le plan attend le feu vert de l'utilisateur
 
     def agent_de(self, parent: str | None) -> str:
         return self.delegations.get(parent or "", PRINCIPAL)
@@ -145,7 +159,7 @@ class Traducteur:
             {"id": i, "agent": str(t.get("agent", "")), "tache": str(t.get("tache", "")), "etat": "a_faire"}
             for i, t in enumerate(taches, 1)
         ]
-        return {"type": "plan", "taches": self.plan}
+        return {"type": "plan", "taches": self.plan, "propose": self.propose}
 
     def _tache(self, id_appel: str, agent: str, etat: str) -> dict[str, Any] | None:
         if etat == "en_cours":
@@ -167,7 +181,9 @@ class Traducteur:
             return
         if cle:
             self.vus.add(cle)
-        self.poids[agent] = self.poids.get(agent, 0.0) + poids_usage(message.model, message.usage)
+        poids = poids_usage(message.model, message.usage)
+        self.estime += poids
+        self.poids[agent] = self.poids.get(agent, 0.0) + poids
         self.jetons[agent] = self.jetons.get(agent, 0) + jetons(message.usage)
 
     def repartir(self, total: float | None) -> dict[str, dict[str, float]]:
@@ -266,6 +282,9 @@ class Atelier:
         self.accords: dict[str, asyncio.Future[bool]] = {}
         self._numeros = itertools.count(1)
         self.perime = False  # l'équipe a changé : la session repartira au prochain message
+        self.plan_seul = False
+        self.plan_propose: list[dict[str, Any]] | None = None  # plan en attente du feu vert
+        self.calibrage = 1.0  # coût réel / coût estimé, appris au fil des échanges
 
     # ——— Garde-fous ———
     async def _garde_bash(self, entree: dict[str, Any], _id: str | None, _ctx: Any) -> dict[str, Any]:
@@ -306,8 +325,19 @@ class Atelier:
         if attente and not attente.done():
             attente.set_result(ok)
 
+    async def _garde_plan(self, entree: dict[str, Any], _id: str | None, _ctx: Any) -> dict[str, Any]:
+        """En mode plan seul, rien ne se délègue et rien ne s'écrit."""
+        outil = entree.get("tool_name", "")
+        if self.plan_seul and (outil in OUTILS_QUI_MODIFIENT or outil in OUTILS_DELEGATION):
+            return {"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": "Mode plan seul : propose le plan avec l'outil planifier, sans l'exécuter.",
+            }}
+        return {}
+
     async def _autoriser(self, _outil: str, _entree: dict[str, Any], _contexte: Any):
-        return PermissionResultAllow()  # les refus passent par _garde_bash
+        return PermissionResultAllow()  # les refus passent par les hooks PreToolUse
 
     # ——— Outil de plan ———
     def _serveur_forge(self):
@@ -353,7 +383,10 @@ class Atelier:
             mcp_servers={"forge": self._serveur_forge()},
             permission_mode="acceptEdits",
             can_use_tool=self._autoriser,
-            hooks={"PreToolUse": [HookMatcher(matcher="Bash", hooks=[self._garde_bash], timeout=DELAI_ACCORD_S + 60)]},
+            hooks={"PreToolUse": [
+                HookMatcher(matcher=None, hooks=[self._garde_plan]),
+                HookMatcher(matcher="Bash", hooks=[self._garde_bash], timeout=DELAI_ACCORD_S + 60),
+            ]},
             setting_sources=["user", "project", "local"],
             forward_subagent_text=True,
             wait_for_background_agents=True,
@@ -370,16 +403,56 @@ class Atelier:
             await self.client.connect()
         return self.client
 
-    async def envoyer(self, texte: str) -> None:
+    async def envoyer(self, texte: str, plan_seul: bool = False, plafond: float | None = None) -> None:
+        """Un échange complet. `plafond` (en dollars, estimé) coupe l'échange s'il est dépassé."""
         async with self.verrou:
+            try:
+                point = await asyncio.to_thread(creer_point, self.chemin, texte)
+                await self.emettre({"type": "point", "id": point, "texte": texte[:160]})
+            except Exception as erreur:  # sans point, on travaille quand même, en le disant
+                await self.emettre({"type": "erreur", "message": f"Point de retour impossible : {erreur}"})
             client = await self._client()
             self.traducteur = Traducteur()
-            await client.query(texte)
-            async for message in client.receive_response():
-                for evenement in self.traducteur.traduire(message):
-                    await self.emettre(evenement)
+            self.traducteur.propose = self.plan_seul = plan_seul
+            if not plan_seul and self.plan_propose:
+                # Le plan proposé au tour précédent est lancé : on suit ses tâches.
+                self.traducteur.plan = copy.deepcopy(self.plan_propose)
+            coupe = False
+            depense = 0.0  # coût réel des tours déjà finis dans cet échange
+            estime_compte = 0.0  # part de l'estimation déjà couverte par un coût réel
+            try:
+                await client.query(PREFIXE_PLAN + texte if plan_seul else texte)
+                async for message in client.receive_response():
+                    for evenement in self.traducteur.traduire(message):
+                        await self.emettre(evenement)
+                    if isinstance(message, ResultMessage) and message.total_cost_usd:
+                        depense += message.total_cost_usd
+                        self.calibrer(message.total_cost_usd, self.traducteur.estime - estime_compte)
+                        estime_compte = self.traducteur.estime
+                    if isinstance(message, AssistantMessage | ResultMessage):
+                        cout = depense + (self.traducteur.estime - estime_compte) * self.calibrage
+                        await self.emettre({"type": "estimation", "usd": cout, "plafond": plafond})
+                        if plafond and not coupe and cout > plafond:
+                            coupe = True
+                            await self.emettre({"type": "plafond", "usd": cout, "plafond": plafond})
+                            await self.arreter()
+            finally:
+                self.plan_seul = False
+                self.plan_propose = copy.deepcopy(self.traducteur.plan) if plan_seul and self.traducteur.plan else None
             self.session_id = self.traducteur.session_id or self.session_id
             await self.emettre({"type": "repos"})
+
+    def calibrer(self, reel: float, estime: float) -> None:
+        """Ajuste le rapport coût réel / coût estimé avec le dernier tour (moyenne glissante)."""
+        if estime > 0.001:
+            rapport = min(10.0, max(0.5, reel / estime))
+            self.calibrage = rapport if self.calibrage == 1.0 else 0.5 * self.calibrage + 0.5 * rapport
+
+    async def rembobiner(self, point: str) -> list[str]:
+        """Remet le dossier dans l'état d'avant une demande. Renvoie les fichiers changés."""
+        if self.verrou.locked():
+            raise RuntimeError("L'atelier travaille : arrête-le avant de revenir en arrière.")
+        return await asyncio.to_thread(revenir, self.chemin, point)
 
     async def arreter(self) -> None:
         for identifiant in list(self.accords):
@@ -394,6 +467,11 @@ class Atelier:
 
     async def fermer(self) -> None:
         self.session_id = None
+        self.plan_propose = None
+        try:
+            await asyncio.to_thread(oublier_points, self.chemin)
+        except Exception:
+            pass  # pas grave : les points restent, inutilisés
         if self.client is not None:
             await self.client.disconnect()
             self.client = None
