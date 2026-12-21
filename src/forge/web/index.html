@@ -64,12 +64,38 @@
 
     <section id="equipe" aria-label="Équipe d'agents"></section>
 
-    <section id="fil" aria-live="polite">
-      <div class="accueil">
-        <p class="grand">Un dépôt, une demande.</p>
-        <p class="discret">L'agent principal découpe ta demande et la confie à l'équipe. Les push et les PR attendent ton accord ; rien ne touche à <span class="mono">main</span>.</p>
-      </div>
-    </section>
+    <nav id="vues-onglets" class="onglets vues" role="tablist" aria-label="Vues">
+      <button type="button" role="tab" class="onglet" data-vue-centre="fil" aria-selected="true">Fil</button>
+      <button type="button" role="tab" class="onglet" data-vue-centre="forge" aria-selected="false">La forge <span class="point-vif" id="vif-forge" hidden></span></button>
+      <button type="button" role="tab" class="onglet" data-vue-centre="historique" aria-selected="false">Historique git</button>
+    </nav>
+
+    <div id="vues">
+      <section id="fil" class="vue" aria-live="polite">
+        <div class="accueil">
+          <p class="grand">Un dépôt, une demande.</p>
+          <p class="discret">L'agent principal découpe ta demande et la confie à l'équipe. Les push et les PR attendent ton accord ; rien ne touche à <span class="mono">main</span>.</p>
+        </div>
+      </section>
+
+      <section id="vue-forge" class="vue" hidden aria-label="La forge : l'équipe au travail">
+        <div id="scene">
+          <canvas id="toile" width="384" height="216" aria-hidden="true"></canvas>
+          <div id="calque"></div>
+        </div>
+        <p id="legende-forge" class="mono discret petit">Chaque agent travaille à son poste quand l'agent principal lui confie une tâche. Clique sur un personnage pour le détail.</p>
+      </section>
+
+      <section id="vue-historique" class="vue" hidden aria-label="Historique git">
+        <div class="entete-panneau">
+          <span id="resume-historique" class="mono discret">–</span>
+          <span class="espace"></span>
+          <label class="interrupteur petit" title="Montrer seulement les commits des branches locales"><input type="checkbox" id="historique-local"><span class="glissiere"></span><span>Local seulement</span></label>
+          <button type="button" class="icone" id="rafraichir-historique" title="Actualiser">↻</button>
+        </div>
+        <ol id="graphe"></ol>
+      </section>
+    </div>
 
     <form id="saisie">
       <textarea id="texte" rows="2" placeholder="Dis à la forge ce qu'il faut faire… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)" disabled></textarea>
@@ -220,6 +246,8 @@
 </dialog>
 
 <div id="toasts" aria-live="polite"></div>
+<script src="/static/forge-scene.js"></script>
+<script src="/static/forge-git.js"></script>
 <script src="/static/forge.js"></script>
 </body>
 </html>

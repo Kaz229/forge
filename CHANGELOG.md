@@ -1,5 +1,17 @@
 # Journal des versions
 
+## 0.4.0
+
+### Nouveautés
+
+- **La forge** : nouvel onglet en pixel art. Chaque agent a son poste (le codeur à l'enclume, le relecteur au pupitre, l'agent git près de la porte…) et s'anime selon ce qu'il fait vraiment : parchemin quand on lui confie une tâche, bulles avec ses actions, « git push ? » quand il attend ton accord, notes du plan sur le tableau, feu qui s'attise quand l'atelier travaille. Clic sur un personnage : sa fiche (rôle, coût, dernière action).
+- **Historique git** : graphe des branches façon client git (une voie par branche, courbes aux fusions, branches locales, distantes et étiquettes), détail d'un commit au clic, filtre « local seulement ».
+- **Agent design** dans l'équipe commune : identité visuelle, clair/sombre, mobile, accessibilité, vérification à l'écran.
+
+### Corrections
+
+- Compte à rebours de l'usage : plus de « 2 h 60 ».
+
 ## 0.3.0
 
 ### Nouveautés

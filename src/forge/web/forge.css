@@ -125,7 +125,7 @@ body.sans-droite #droite { display: none; }
 .jauge-pied { font-family: var(--mono); font-size: 11px; color: var(--discret); }
 
 /* ——— Centre ——— */
-#centre { display: grid; grid-template-rows: auto auto auto 1fr auto; min-height: 0; min-width: 0; height: 100vh; }
+#centre { display: grid; grid-template-rows: auto auto auto auto 1fr auto; min-height: 0; min-width: 0; height: 100vh; }
 #barre { display: flex; align-items: center; gap: 12px; padding: 14px 22px 8px; }
 .titre-projet { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .titre-projet h2 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -135,7 +135,7 @@ body.sans-droite #droite { display: none; }
 #indicateurs { display: flex; gap: 20px; padding: 0 22px 10px; color: var(--discret); flex-wrap: wrap; }
 #indicateurs b { color: var(--texte); font-weight: 500; font-size: 1.12em; }
 
-#equipe { display: flex; gap: 7px; flex-wrap: wrap; padding: 10px 22px; border-top: 1px solid var(--trait); border-bottom: 1px solid var(--trait); }
+#equipe { display: flex; gap: 7px; flex-wrap: wrap; padding: 10px 22px; border-top: 1px solid var(--trait); }
 .membre {
   display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 9px; border-radius: 99px;
   border: 1px solid var(--trait); background: var(--eleve); font: 12.5px var(--mono);
@@ -150,7 +150,11 @@ button.membre:hover { border-color: var(--braise); }
 @keyframes braise { 50% { opacity: 0.35; } }
 
 /* ——— Fil ——— */
-#fil { overflow-y: auto; padding: 20px 22px 28px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.onglets.vues { padding: 0 22px; }
+.point-vif { width: 7px; height: 7px; border-radius: 50%; background: var(--braise); box-shadow: var(--braise-lueur); animation: braise 1.2s infinite; }
+#vues { position: relative; min-height: 0; display: grid; }
+.vue { min-height: 0; overflow-y: auto; grid-area: 1 / 1; }
+#fil { padding: 20px 22px 28px; display: flex; flex-direction: column; gap: 12px; }
 .accueil { margin: auto; max-width: 460px; text-align: center; }
 .accueil .grand { font-size: 32px; font-weight: 800; letter-spacing: -0.035em; margin: 0 0 8px; }
 .bulle { max-width: 780px; }
@@ -335,4 +339,97 @@ dialog legend { font-weight: 600; font-size: 13.5px; padding: 0 4px; }
   .deux { grid-template-columns: 1fr; }
   .plan li { grid-template-columns: 18px 16px 1fr; }
   .plan .qui-tache, .plan .quoi { grid-column: 3; }
+}
+
+/* ——— La forge (pixel art) ——— */
+#vue-forge { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 14px 18px; overflow: hidden; background: var(--fond); }
+#scene {
+  position: relative; width: min(100%, calc((100cqh - 46px) * 16 / 9)); aspect-ratio: 16 / 9;
+  border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--trait), var(--ombre); background: #0d0a09;
+}
+#toile { width: 100%; height: 100%; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+#calque { position: absolute; inset: 0; pointer-events: none; font-family: var(--mono); }
+#calque > * { pointer-events: auto; }
+#legende-forge { margin: 0; text-align: center; }
+.bulle-pixel {
+  position: absolute; transform: translate(-50%, -100%); white-space: nowrap; pointer-events: none;
+  background: #f4ead2; color: #2a1a12; border: 2px solid #1a1210; box-shadow: 2px 2px 0 #1a1210;
+  padding: 1px 6px; font: 600 clamp(9px, 1.15cqw, 13px)/1.35 var(--mono); border-radius: 2px;
+  animation: pop 0.18s steps(3);
+}
+.bulle-pixel::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 6px; height: 4px; background: #1a1210; transform: translateX(-50%); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.bulle-pixel.vif { color: #b3380b; }
+.bulle-pixel.ok { color: #2f6d36; }
+.bulle-pixel.alerte { background: #ffd9d2; color: #8f1d12; }
+.bulle-pixel.accord { background: #ff6b1f; color: #fff; animation: clignote 1s steps(2) infinite; pointer-events: auto; cursor: help; }
+@keyframes pop { from { transform: translate(-50%, -80%) scale(0.6); } }
+@keyframes clignote { 50% { background: #c2381b; } }
+.plaque {
+  position: absolute; transform: translate(-50%, 0); padding: 0 4px; border-radius: 2px; pointer-events: none;
+  background: #000a; color: #e8dcc0; font: 500 clamp(8px, 0.95cqw, 11px)/1.4 var(--mono); white-space: nowrap;
+}
+.plaque.active { background: #ff6b1f; color: #fff; }
+.zone-agent {
+  position: absolute; width: calc(16 / 384 * 100%); height: calc(26 / 216 * 100%);
+  background: none; border: 0; padding: 0; cursor: pointer; border-radius: 3px;
+}
+.zone-agent:hover, .zone-agent:focus-visible { outline: 2px solid #ffb347; outline-offset: 1px; }
+.fiche-agent {
+  position: absolute; transform: translate(-50%, -100%); width: min(250px, 60%); z-index: 2;
+  background: var(--surface); color: var(--texte); border: 1px solid var(--trait); border-radius: 10px;
+  padding: 10px 12px; box-shadow: var(--ombre); font: 13px/1.45 var(--titre);
+}
+.fiche-agent b { font-family: var(--mono); font-size: 13px; }
+.fiche-agent .etat-fiche { margin-left: 8px; font: 11px var(--mono); color: var(--discret); }
+.fiche-agent .etat-fiche.actif { color: var(--braise); }
+.fiche-agent p { margin: 6px 0; color: var(--discret); }
+.fiche-agent dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 8px; font-size: 12.5px; }
+.fiche-agent dt { color: var(--discret); }
+.fiche-agent dd { margin: 0; font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .bulle-pixel, .bulle-pixel.accord, .point-vif { animation: none; } }
+
+/* ——— Historique git ——— */
+#vue-historique { padding: 12px 22px 24px; }
+#vue-historique .entete-panneau { gap: 10px; }
+.interrupteur.petit { font-size: 12.5px; color: var(--discret); }
+#graphe { list-style: none; margin: 0; padding: 0; --largeur-voies: 40px; }
+.commit { border-radius: 8px; }
+.ligne-commit {
+  width: 100%; display: grid; grid-template-columns: var(--largeur-voies) minmax(0, 1fr) auto; align-items: center; gap: 8px;
+  background: none; border: 0; padding: 0 8px 0 0; height: 30px; text-align: left; border-radius: 8px;
+}
+.ligne-commit:hover { background: var(--creux); }
+.commit.tete > .ligne-commit { background: var(--braise-doux); }
+.cadre-voies { overflow: hidden; height: 30px; }
+.voies { display: block; }
+.voies line, .voies path { stroke-width: 2; fill: none; stroke-linecap: round; }
+.texte-commit { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.sujet { overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; }
+.sujet b { font-weight: 600; }
+.commit.fusion .sujet { color: var(--discret); }
+.meta-commit { color: var(--discret); font-size: 11px; white-space: nowrap; }
+.ref { flex: none; font: 500 11px var(--mono); padding: 1px 7px; border-radius: 5px; border: 1px solid var(--trait-fort); background: var(--eleve); }
+.ref-tete { background: var(--braise); color: #fff; border-color: var(--braise); }
+.ref-locale { border-color: var(--braise); color: var(--braise); }
+.ref-distante { border-style: dashed; color: var(--discret); }
+.ref-etiquette { border-color: #c9a227; color: #a3821a; }
+.ref-detachee { background: var(--texte); color: var(--fond); }
+.detail-commit { position: relative; padding: 6px 10px 10px calc(var(--largeur-voies) + 8px); }
+.detail-commit > :not(.voies-continues) { position: relative; border-left: 2px solid var(--braise); padding-left: 10px; margin: 0; }
+.detail-commit > p { padding-top: 4px; }
+.voies-continues { position: absolute; left: 0; top: 0; height: 100%; }
+.voies-continues line { stroke-width: 2; }
+.message-commit { margin: 0 0 4px; font: 13px/1.5 var(--titre); white-space: pre-wrap; }
+.fichiers-commit { list-style: none; margin: 6px 0 0; padding: 0; font: 12px var(--mono); }
+.fichiers-commit li { display: flex; gap: 8px; }
+.fichiers-commit .chemin { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fichiers-commit .plus { color: var(--ok); }
+.fichiers-commit .moins { color: var(--alerte); }
+@media (max-width: 760px) {
+  .onglets.vues { padding: 0 14px; overflow-x: auto; }
+  #vue-historique { padding: 10px 10px 20px; }
+  .meta-commit { display: none; }
+  #vue-forge { padding: 10px 8px; justify-content: flex-start; align-items: flex-start; overflow: auto; container-type: normal; }
+  #scene { width: 740px; flex: none; }
+  #legende-forge { position: sticky; left: 0; width: calc(100vw - 16px); }
 }

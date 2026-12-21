@@ -12,6 +12,8 @@ const etat = {
   compteurs: null, actifs: new Map(), points: [],
   plan: null,                // dernier plan affiché (élément)
   ongletDroit: "changements",
+  vueCentre: "fil",
+  signatureEquipe: "",
 };
 const OUTILS_ECRITURE = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const PROTEGEES = ["main", "master"];
@@ -50,7 +52,7 @@ function dansCombien(secondes) {
   const d = secondes - Date.now() / 1000;
   if (d <= 0) return "remise à zéro passée";
   if (d < 3600) return `repart dans ${Math.ceil(d / 60)} min`;
-  if (d < 86400) return `repart dans ${Math.floor(d / 3600)} h ${String(Math.round((d % 3600) / 60)).padStart(2, "0")}`;
+  if (d < 86400) return `repart dans ${Math.floor(d / 3600)} h ${String(Math.floor((d % 3600) / 60)).padStart(2, "0")}`;
   return "repart " + new Date(secondes * 1000).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit" });
 }
 
@@ -208,6 +210,8 @@ function afficherEquipe() {
   ajout.addEventListener("click", () => ouvrirEditeur(null));
   zone.appendChild(ajout);
   remplirSimulateur();
+  const signature = etat.equipe.map((m) => `${m.nom}:${m.portee}`).join(",");
+  if (signature !== etat.signatureEquipe) { etat.signatureEquipe = signature; Scene.equipe(etat.equipe); }
 }
 
 function marquer(agent, actif) {
@@ -399,6 +403,7 @@ function afficherAccord(ev) {
 
 function recevoir(ev) {
   const c = etat.compteurs;
+  if (ev.type !== "historique") Scene.evenement(ev, etat.rejeu);
   switch (ev.type) {
     case "historique":
       rejouer(ev);
@@ -490,6 +495,7 @@ function recevoir(ev) {
       finTravail();
       rafraichirEtat().catch(() => {});
       rafraichirChangements();
+      if (etat.vueCentre === "historique") chargerHistorique();
       return;
     case "erreur":
       ligne("erreur", "erreur", ev.message);
@@ -510,6 +516,7 @@ function recevoir(ev) {
 }
 
 function viderFil() {
+  Scene.reinitialiser();
   $("#fil").innerHTML = "";
   etat.compteurs = compteursVides();
   etat.actifs.clear();
@@ -543,6 +550,7 @@ function rejouer(ev) {
   }
   afficherCompteurs();
   afficherEquipe();
+  Scene.actifs(etat.actifs);
   defiler();
 }
 
@@ -673,6 +681,51 @@ async function creerDepot(e) {
   }
 }
 
+// ——— Vues du centre : fil, forge, historique ———
+function vueCentre(nom) {
+  etat.vueCentre = nom;
+  localStorage.setItem("forge-vue", nom);
+  $$("#vues-onglets .onglet").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.vueCentre === nom)));
+  $("#fil").hidden = nom !== "fil";
+  $("#vue-forge").hidden = nom !== "forge";
+  $("#vue-historique").hidden = nom !== "historique";
+  Scene.visible(nom === "forge");
+  if (nom === "forge") {
+    $("#vif-forge").hidden = true;
+    const vue = $("#vue-forge");
+    vue.scrollLeft = (vue.scrollWidth - vue.clientWidth) / 2; // sur mobile : centré sur le foyer
+  }
+  if (nom === "historique") chargerHistorique();
+  if (nom === "fil") defiler();
+}
+
+async function chargerHistorique() {
+  if (!etat.courant) { $("#resume-historique").textContent = "Choisis un dépôt."; return; }
+  const depot = etat.courant;
+  const tout = !$("#historique-local").checked;
+  try {
+    const d = await api("GET", `/api/historique?depot=${encodeURIComponent(depot)}&tout=${tout}`);
+    if (depot !== etat.courant) return;
+    const branches = new Set(d.commits.flatMap((c) => c.refs.filter((r) => r.genre !== "etiquette").map((r) => r.nom)));
+    $("#resume-historique").textContent = `${d.commits.length}${d.complet ? "" : "+"} commits · ${branches.size} branche${branches.size > 1 ? "s" : ""} · ⎇ ${d.branche}`;
+    Graphe.rendre($("#graphe"), d, { ilYa, ouvrir: ouvrirCommit });
+  } catch (err) {
+    $("#resume-historique").textContent = err.message;
+  }
+}
+
+async function ouvrirCommit(li, c) {
+  const bouton = $(".ligne-commit", li);
+  if ($(".detail-commit", li)) { $(".detail-commit", li).remove(); bouton.setAttribute("aria-expanded", "false"); return; }
+  try {
+    const d = await api("GET", `/api/commit?depot=${encodeURIComponent(etat.courant)}&empreinte=${c.hash}`);
+    Graphe.detail(li, c, d);
+    bouton.setAttribute("aria-expanded", "true");
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+
 // ——— Palette ⌘K ———
 let paletteChoix = 0;
 function elementsPalette() {
@@ -686,6 +739,9 @@ function elementsPalette() {
     { genre: "action", nom: "Lire le CLAUDE.md", faire: voirClaude, si: () => etat.courant },
     { genre: "action", nom: "Basculer « Plan seul »", faire: () => { $("#plan-seul").checked = !$("#plan-seul").checked; } },
     { genre: "action", nom: "Changer de thème", faire: themeSuivant },
+    { genre: "vue", nom: "Fil de discussion", faire: () => vueCentre("fil") },
+    { genre: "vue", nom: "La forge", detail: "l'équipe au travail", faire: () => vueCentre("forge") },
+    { genre: "vue", nom: "Historique git", detail: "graphe des branches", faire: () => vueCentre("historique"), si: () => etat.courant },
   ].filter((a) => !a.si || a.si());
   const depots = etat.depots.map((d) => ({ genre: "dépôt", nom: d.id, detail: `⎇ ${d.branche}`, faire: () => choisir(d.id) }));
   const agents = etat.equipe.map((m) => ({ genre: "agent", nom: m.nom, detail: m.description, faire: () => ouvrirEditeur(m) }));
@@ -725,6 +781,8 @@ function statut(texte, travail = false) {
 }
 function debutTravail() {
   etat.travail = true;
+  Scene.travail(true);
+  $("#vif-forge").hidden = etat.vueCentre === "forge";
   $("#stop").hidden = false;
   $("#envoyer").disabled = true;
   statut("l'atelier travaille…", true);
@@ -732,6 +790,8 @@ function debutTravail() {
 }
 function finTravail() {
   etat.travail = false;
+  Scene.travail(false);
+  $("#vif-forge").hidden = true;
   etat.actifs.clear();
   const ouvert = etat.ws && etat.ws.readyState === WebSocket.OPEN;
   $("#stop").hidden = true;
@@ -758,6 +818,7 @@ async function choisir(id) {
   if (r && etat.courant === id) { etat.equipe = r.equipe; afficherEquipe(); }
   rafraichirChangements();
   if (etat.ongletDroit === "garde") simuler();
+  if (etat.vueCentre === "historique") chargerHistorique();
   connecter(id);
 }
 
@@ -833,6 +894,9 @@ $("#form-depot").addEventListener("submit", creerDepot);
 $("#sim-commande").addEventListener("input", simulerBientot);
 $("#sim-agent").addEventListener("change", simuler);
 $("#ouvrir-palette").addEventListener("click", ouvrirPalette);
+$$("#vues-onglets .onglet").forEach((b) => b.addEventListener("click", () => vueCentre(b.dataset.vueCentre)));
+$("#rafraichir-historique").addEventListener("click", chargerHistorique);
+$("#historique-local").addEventListener("change", chargerHistorique);
 $("#palette-saisie").addEventListener("input", () => { paletteChoix = 0; afficherPalette(); });
 $("#palette-saisie").addEventListener("keydown", (e) => {
   const trouves = $("#palette-liste")._trouves || [];
@@ -849,11 +913,14 @@ setInterval(afficherUsage, 60_000); // les comptes à rebours avancent
 setInterval(() => { if (!document.hidden) rafraichirEtat().catch(() => {}); }, 30_000);
 
 // ——— Démarrage ———
+Scene.init($("#toile"), $("#calque"));
+Scene.cout = (nom) => dollars(etat.compteurs?.parAgent[nom]?.cout || 0);
 appliquerTheme(document.documentElement.dataset.theme || "auto");
 if (localStorage.getItem("forge-droite") === "0") document.body.classList.add("sans-droite");
 majBoutonChangements();
 afficherPoints();
 etat.compteurs = compteursVides();
+vueCentre(["fil", "forge", "historique"].includes(localStorage.getItem("forge-vue")) ? localStorage.getItem("forge-vue") : "fil");
 rafraichirEtat().then(() => {
   const dernier = localStorage.getItem("forge-depot");
   if (dernier && etat.depots.some((d) => d.id === dernier)) choisir(dernier);
