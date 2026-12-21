@@ -1,0 +1,22 @@
+[project]
+name = "forge"
+version = "0.1.0"
+description = "Atelier local : travailler sur ses dépôts git avec un agent principal qui délègue à des agents spécialisés"
+readme = "README.md"
+authors = [
+    { name = "Kaz229", email = "Kaz229@users.noreply.github.com" }
+]
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+forge = "forge:main"
+
+[build-system]
+requires = ["uv_build>=0.9.13,<0.10.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
