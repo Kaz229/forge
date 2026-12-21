@@ -12,9 +12,9 @@ La page s'ouvre sur http://127.0.0.1:8680. Forge utilise la connexion de Claude 
 
 Réglages : `FORGE_RACINE` (dossier où chercher les dépôts, `~/Documents/Perso` par défaut), `FORGE_AGENTS` (dossier des agents, `agents/` par défaut).
 
-## Ajouter un agent
+## Agents
 
-Créer `agents/<nom>.md` :
+Depuis l'app : cliquer sur un agent pour le modifier, ou sur « + agent ». Chaque agent est un fichier `agents/<nom>.md` :
 
 ```markdown
 ---
@@ -24,6 +24,11 @@ modele: inherit
 ---
 Consignes de l'agent.
 ```
+
+## Garde-fous
+
+- Seul l'agent `git` touche au distant (push, PR, clonage) ; push et PR demandent ton accord dans l'app.
+- Jamais de push sur main ou master, ni de push forcé ; jamais de commit sur main ou master.
 
 ## Tester
 

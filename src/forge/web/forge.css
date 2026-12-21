@@ -173,3 +173,76 @@ button:disabled { opacity: 0.4; cursor: default; }
   #equipe, #fil, #saisie { padding-left: 14px; padding-right: 14px; }
   .titre-depot h2 { font-size: 18px; }
 }
+
+/* Équipe : puces cliquables et ajout */
+.membre { cursor: pointer; }
+.membre:hover { border-color: var(--braise); }
+.membre .cout { color: var(--discret); }
+.membre.principal-puce { cursor: default; }
+.membre.ajout { border-style: dashed; color: var(--discret); }
+
+/* Usage Claude */
+#usage { border-top: 1px solid var(--trait); padding: 12px 6px 4px; }
+#usage h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
+.jauge { margin-bottom: 9px; }
+.jauge-tete { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11.5px; }
+.jauge-tete b { font-weight: 500; }
+.jauge-barre { height: 6px; border-radius: 3px; background: var(--creux); overflow: hidden; margin: 3px 0 2px; }
+.jauge-barre span { display: block; height: 100%; background: var(--texte); border-radius: 3px; }
+.jauge.alerte .jauge-barre span { background: var(--braise); }
+.jauge.alerte b { color: var(--braise); }
+.jauge-pied { font-family: var(--mono); font-size: 11px; color: var(--discret); }
+
+/* Plan de tâches */
+.plan {
+  max-width: 760px; border: 1px solid var(--trait); border-radius: var(--rayon);
+  background: var(--surface); padding: 10px 14px;
+}
+.plan h4 { margin: 0 0 6px; font-family: var(--mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--braise); font-weight: 500; }
+.plan ol { margin: 0; padding: 0; list-style: none; counter-reset: t; }
+.plan li { display: grid; grid-template-columns: 22px 90px 1fr; gap: 8px; padding: 4px 0; align-items: baseline; }
+.plan li::before { counter-increment: t; content: counter(t); font-family: var(--mono); font-size: 12px; color: var(--discret); }
+.plan .qui-tache { font-family: var(--mono); font-size: 12px; }
+.plan li[data-etat="en_cours"] .qui-tache { color: var(--braise); }
+.plan li[data-etat="fait"] { color: var(--discret); }
+.plan li[data-etat="fait"] .quoi { text-decoration: line-through; text-decoration-color: var(--ok); }
+.plan li[data-etat="echec"] .quoi { color: var(--alerte); }
+
+/* Demande d'accord */
+.accord-bloc {
+  max-width: 760px; border: 1px solid var(--braise); border-radius: var(--rayon);
+  background: var(--braise-doux); padding: 12px 14px;
+}
+.accord-bloc p { margin: 0 0 6px; }
+.accord-bloc pre { margin: 0 0 10px; background: var(--fond); padding: 8px 10px; border-radius: 6px; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.accord-bloc .boutons { display: flex; gap: 8px; }
+.accord-bloc.rendu .boutons { display: none; }
+.accord-bloc .verdict { font-family: var(--mono); font-size: 12px; }
+
+/* Éditeur d'agent */
+dialog {
+  width: min(560px, calc(100vw - 24px)); border: 1px solid var(--trait); border-radius: 14px;
+  background: var(--surface); color: var(--texte); padding: 22px;
+}
+dialog::backdrop { background: #0008; }
+dialog h2 { margin: 0 0 14px; font-size: 22px; letter-spacing: -0.02em; }
+dialog label { display: block; margin-bottom: 12px; font-weight: 600; font-size: 13.5px; }
+dialog input, dialog select, dialog textarea {
+  display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font-weight: 400;
+  border: 1px solid var(--trait); border-radius: 8px; background: var(--fond);
+}
+dialog textarea { resize: vertical; font: 13px/1.5 var(--mono); }
+dialog small { font-weight: 400; }
+dialog fieldset { border: 1px solid var(--trait); border-radius: 8px; margin: 0 0 12px; padding: 8px 12px; }
+dialog legend { font-weight: 600; font-size: 13.5px; padding: 0 4px; }
+#choix-outils { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+#choix-outils label { display: flex; align-items: center; gap: 6px; margin: 0; font: 12.5px var(--mono); }
+#choix-outils input { width: auto; margin: 0; accent-color: var(--braise); }
+.actions-form { display: flex; gap: 8px; align-items: center; }
+.espace { flex: 1; }
+.bouton-plein {
+  background: var(--braise); color: #fff; border: 0; border-radius: var(--rayon);
+  padding: 8px 16px; font-weight: 600; cursor: pointer;
+}
+.danger:hover { border-color: var(--alerte) !important; color: var(--alerte) !important; }
+.erreur-form { color: var(--alerte); font-size: 13px; margin: 0 0 10px; }

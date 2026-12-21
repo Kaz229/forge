@@ -1,19 +1,25 @@
-// Forge : page unique. Liste des dépôts, équipe, fil de discussion en direct.
+// Forge : page unique. Dépôts, équipe, fil de discussion en direct, usage Claude.
 "use strict";
 
 const $ = (s) => document.querySelector(s);
 const etat = {
   depots: [],
   equipe: [],
-  courant: null,   // id du dépôt choisi
+  outils: [],
+  modeles: [],
+  usage: new Map(), // fenêtre → dernière info d'usage Claude
+  courant: null,    // id du dépôt choisi
   ws: null,
   travail: false,
-  fils: new Map(), // id du dépôt → nœuds du fil (on garde l'historique en changeant de dépôt)
+  fils: new Map(),  // id du dépôt → nœud du fil (l'historique reste en changeant de dépôt)
   compteurs: new Map(),
+  plans: new Map(), // id du dépôt → bloc du plan en cours
 };
+const actifs = new Map();
 
 // ——— Utilitaires ———
-const echapper = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const echapper = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const dollars = (n) => `${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n || 0)} $`;
 
 function markdown(texte) {
   const blocs = echapper(texte).split(/```(?:[\w-]*)\n?([\s\S]*?)```/g);
@@ -37,7 +43,14 @@ function ilYa(secondes) {
   return new Date(secondes * 1000).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
 }
 
-const euros = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function dansCombien(secondes) {
+  if (!secondes) return "";
+  const d = secondes - Date.now() / 1000;
+  if (d <= 0) return "repart maintenant";
+  if (d < 3600) return `repart dans ${Math.ceil(d / 60)} min`;
+  if (d < 86400) return `repart dans ${Math.floor(d / 3600)} h ${String(Math.round((d % 3600) / 60)).padStart(2, "0")}`;
+  return "repart " + new Date(secondes * 1000).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit" });
+}
 
 // ——— Dépôts ———
 function afficherDepots() {
@@ -57,27 +70,121 @@ function afficherDepots() {
   }
 }
 
-// ——— Équipe ———
-function afficherEquipe(actifs = new Map()) {
-  const zone = $("#equipe");
+// ——— Usage Claude ———
+const FENETRES = { five_hour: "Session (5 h)", seven_day: "Semaine", seven_day_opus: "Semaine · Opus", seven_day_sonnet: "Semaine · Sonnet", overage: "Dépassement" };
+
+function afficherUsage() {
+  const zone = $("#jauges");
+  if (!etat.usage.size) return;
   zone.innerHTML = "";
-  const membres = [{ nom: "principal", description: "Reçoit ta demande et répartit le travail." }, ...etat.equipe];
-  const cpt = compteursCourants();
-  for (const m of membres) {
-    const el = document.createElement("span");
-    el.className = "membre" + (actifs.get(m.nom) ? " actif" : "");
-    el.title = m.description;
-    const nb = cpt.parAgent[m.nom] ? `<span class="nb">×${cpt.parAgent[m.nom]}</span>` : "";
-    el.innerHTML = `<span class="voyant"></span>${echapper(m.nom)}${nb}`;
+  for (const u of etat.usage.values()) {
+    const pct = u.utilisation == null ? null : Math.round(u.utilisation * 100);
+    const alerte = u.statut !== "allowed" || (pct ?? 0) >= 80;
+    const el = document.createElement("div");
+    el.className = "jauge" + (alerte ? " alerte" : "");
+    el.innerHTML = `
+      <div class="jauge-tete"><span>${echapper(FENETRES[u.fenetre] || u.fenetre)}</span>
+        <b>${pct == null ? (u.statut === "rejected" ? "épuisé" : "ok") : `${pct} % utilisé`}</b></div>
+      ${pct == null ? "" : `<div class="jauge-barre"><span style="width:${Math.min(100, pct)}%"></span></div>`}
+      <div class="jauge-pied">${pct == null ? "" : `reste ${100 - Math.min(100, pct)} % · `}${dansCombien(u.reinitialisation)}</div>`;
     zone.appendChild(el);
   }
 }
 
-const actifs = new Map();
+// ——— Équipe ———
+function afficherEquipe() {
+  const zone = $("#equipe");
+  zone.innerHTML = "";
+  const cpt = etat.courant ? compteursCourants() : { parAgent: {} };
+  const puce = (nom, description, cliquable) => {
+    const el = document.createElement(cliquable ? "button" : "span");
+    if (cliquable) el.type = "button";
+    el.className = "membre" + (actifs.get(nom) ? " actif" : "") + (cliquable ? "" : " principal-puce");
+    el.title = cliquable ? `${description}\n(cliquer pour modifier)` : description;
+    const c = cpt.parAgent[nom];
+    const infos = c ? `<span class="cout">${c.deleg ? `×${c.deleg} · ` : ""}${dollars(c.cout)}</span>` : "";
+    el.innerHTML = `<span class="voyant"></span>${echapper(nom)}${infos}`;
+    if (cliquable) el.addEventListener("click", () => ouvrirEditeur(etat.equipe.find((m) => m.nom === nom)));
+    zone.appendChild(el);
+  };
+  puce("principal", "Reçoit ta demande, la découpe et la répartit.", false);
+  for (const m of etat.equipe) puce(m.nom, m.description, true);
+  const ajout = document.createElement("button");
+  ajout.type = "button";
+  ajout.className = "membre ajout";
+  ajout.textContent = "+ agent";
+  ajout.addEventListener("click", () => ouvrirEditeur(null));
+  zone.appendChild(ajout);
+}
+
 function marquer(agent, actif) {
-  if (actif) actifs.set(agent, (actifs.get(agent) || 0) + 1);
-  else actifs.set(agent, Math.max(0, (actifs.get(agent) || 0) - 1));
-  afficherEquipe(actifs);
+  actifs.set(agent, Math.max(0, (actifs.get(agent) || 0) + (actif ? 1 : -1)));
+  afficherEquipe();
+}
+
+// ——— Éditeur d'agent ———
+let enEdition = null;
+
+function ouvrirEditeur(membre) {
+  enEdition = membre;
+  const f = $("#form-agent");
+  f.reset();
+  $("#titre-editeur").textContent = membre ? `Agent ${membre.nom}` : "Nouvel agent";
+  f.nom.value = membre ? membre.nom : "";
+  f.nom.readOnly = !!membre;
+  f.description.value = membre ? membre.description : "";
+  f.consignes.value = membre ? membre.consignes : "";
+  f.modele.innerHTML = etat.modeles.map((m) => `<option value="${m}">${m === "inherit" ? "comme l'agent principal" : m}</option>`).join("");
+  f.modele.value = membre ? membre.modele : "inherit";
+  $("#choix-outils").innerHTML = etat.outils.map((o) =>
+    `<label><input type="checkbox" value="${o}" ${membre && membre.outils && membre.outils.includes(o) ? "checked" : ""}>${o}</label>`
+  ).join("");
+  $("#supprimer-agent").hidden = !membre;
+  $("#erreur-agent").hidden = true;
+  $("#editeur").showModal();
+}
+
+async function appelEquipe(methode, url, corps) {
+  const r = await fetch(url, {
+    method: methode,
+    headers: { "Content-Type": "application/json" },
+    body: corps ? JSON.stringify(corps) : undefined,
+  });
+  const donnees = await r.json();
+  if (!r.ok) throw new Error(donnees.detail || "Erreur");
+  etat.equipe = donnees.equipe;
+  afficherEquipe();
+}
+
+async function enregistrerAgent(e) {
+  e.preventDefault();
+  const f = $("#form-agent");
+  const corps = {
+    nom: f.nom.value.trim(),
+    description: f.description.value,
+    consignes: f.consignes.value,
+    modele: f.modele.value,
+    outils: [...document.querySelectorAll("#choix-outils input:checked")].map((i) => i.value),
+  };
+  try {
+    if (enEdition) await appelEquipe("PUT", `/api/agents/${encodeURIComponent(enEdition.nom)}`, corps);
+    else await appelEquipe("POST", "/api/agents", corps);
+    $("#editeur").close();
+  } catch (err) {
+    $("#erreur-agent").textContent = err.message;
+    $("#erreur-agent").hidden = false;
+  }
+}
+
+async function supprimerAgent() {
+  if (!enEdition || !confirm(`Supprimer l'agent « ${enEdition.nom} » ? Son fichier sera effacé.`)) return;
+  try {
+    await appelEquipe("DELETE", `/api/agents/${encodeURIComponent(enEdition.nom)}`);
+    $("#editeur").close();
+  } catch (err) {
+    $("#erreur-agent").textContent = err.message;
+    $("#erreur-agent").hidden = false;
+  }
 }
 
 // ——— Compteurs ———
@@ -85,9 +192,13 @@ function compteursCourants() {
   if (!etat.compteurs.has(etat.courant)) etat.compteurs.set(etat.courant, { cout: 0, deleg: 0, duree: null, parAgent: {} });
   return etat.compteurs.get(etat.courant);
 }
+function compteurAgent(nom) {
+  const c = compteursCourants();
+  return (c.parAgent[nom] ||= { deleg: 0, cout: 0, jetons: 0 });
+}
 function afficherCompteurs() {
   const c = compteursCourants();
-  $("#cpt-cout").textContent = `${euros.format(c.cout)} $`;
+  $("#cpt-cout").textContent = dollars(c.cout);
   $("#cpt-deleg").textContent = c.deleg;
   $("#cpt-duree").textContent = c.duree == null ? "–" : `${Math.round(c.duree / 1000)} s`;
 }
@@ -101,18 +212,57 @@ function ajouter(noeud) {
   fil().appendChild(noeud);
   const zone = $("#fil");
   zone.scrollTop = zone.scrollHeight;
+  return noeud;
 }
 function bulle(classe, qui, html) {
   const el = document.createElement("div");
   el.className = `bulle ${classe}`;
   el.innerHTML = (qui ? `<div class="qui">${echapper(qui)}</div>` : "") + html;
-  ajouter(el);
+  return ajouter(el);
 }
 function ligne(classe, etiquette, detail) {
   const el = document.createElement("div");
   el.className = `ligne ${classe}`;
   el.innerHTML = `<span class="etiquette">${echapper(etiquette)}</span><span class="detail" title="${echapper(detail)}">${echapper(detail)}</span>`;
+  return ajouter(el);
+}
+
+function afficherPlan(taches) {
+  const el = document.createElement("div");
+  el.className = "plan";
+  el.innerHTML = `<h4>Plan · ${taches.length} tâche${taches.length > 1 ? "s" : ""}</h4><ol>${taches.map((t) =>
+    `<li data-id="${t.id}" data-etat="${t.etat}"><span class="qui-tache">${echapper(t.agent)}</span><span class="quoi">${echapper(t.tache)}</span></li>`
+  ).join("")}</ol>`;
+  etat.plans.set(etat.courant, el);
   ajouter(el);
+}
+function majTache(id, etatTache) {
+  const plan = etat.plans.get(etat.courant);
+  const li = plan && plan.querySelector(`li[data-id="${id}"]`);
+  if (li) li.dataset.etat = etatTache;
+}
+
+function afficherAccord(ev) {
+  const el = document.createElement("div");
+  el.className = "accord-bloc";
+  el.dataset.id = ev.id;
+  el.innerHTML = `<p><strong>${echapper(ev.agent)}</strong> demande ton accord : ${echapper(ev.raison)}</p>
+    <pre>${echapper(ev.commande)}</pre>
+    <div class="boutons"><button type="button" class="bouton-plein" data-ok="1">Autoriser</button>
+    <button type="button" class="bouton-fantome" data-ok="0">Refuser</button></div>
+    <span class="verdict"></span>`;
+  el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
+    etat.ws.send(JSON.stringify({ type: "accord", id: ev.id, ok: b.dataset.ok === "1" }));
+  }));
+  ajouter(el);
+  statut("en attente de ton accord", true);
+}
+function accordRendu(ev) {
+  const el = fil().querySelector(`.accord-bloc[data-id="${ev.id}"]`);
+  if (!el) return;
+  el.classList.add("rendu");
+  el.querySelector(".verdict").textContent = ev.ok ? "✓ autorisé" : "✗ refusé";
+  if (etat.travail) statut("l'atelier travaille…", true);
 }
 
 function recevoir(ev) {
@@ -124,9 +274,15 @@ function recevoir(ev) {
     case "outil":
       ligne("outil", ev.agent === "principal" ? ev.outil : `${ev.agent} › ${ev.outil}`, ev.detail);
       break;
+    case "plan":
+      afficherPlan(ev.taches);
+      break;
+    case "tache":
+      majTache(ev.id, ev.etat);
+      break;
     case "delegation":
       c.deleg += 1;
-      c.parAgent[ev.vers] = (c.parAgent[ev.vers] || 0) + 1;
+      compteurAgent(ev.vers).deleg += 1;
       ligne("delegation", `→ ${ev.vers}`, ev.consigne);
       marquer(ev.vers, true);
       break;
@@ -134,15 +290,37 @@ function recevoir(ev) {
       ligne("retour", `✓ ${ev.agent}`, ev.erreur ? "a échoué" : "a rendu son travail");
       marquer(ev.agent, false);
       break;
-    case "refus":
-      ligne("refus", "refusé", `${ev.raison} (${ev.commande})`);
+    case "accord":
+      afficherAccord(ev);
       break;
-    case "fin":
+    case "accord_rendu":
+      accordRendu(ev);
+      break;
+    case "refus":
+      ligne("refus", "refusé", `${ev.agent} : ${ev.raison} (${ev.commande})`);
+      break;
+    case "usage":
+      etat.usage.set(ev.fenetre, ev);
+      afficherUsage();
+      break;
+    case "fin": {
       c.cout += ev.cout_usd || 0;
       c.duree = ev.duree_ms;
-      ligne("fin", ev.erreur ? "interrompu" : "terminé",
-        `${Math.round(ev.duree_ms / 1000)} s · ${ev.tours} tours · ${euros.format(ev.cout_usd || 0)} $`);
+      for (const [nom, part] of Object.entries(ev.par_agent || {})) {
+        const a = compteurAgent(nom);
+        a.cout += part.cout_usd;
+        a.jetons += part.jetons;
+      }
+      const detail = Object.entries(ev.par_agent || {})
+        .sort((x, y) => y[1].cout_usd - x[1].cout_usd)
+        .map(([nom, part]) => `${nom} ${dollars(part.cout_usd)}`).join(" · ");
+      ligne("fin", ev.erreur ? "interrompu" : "tour fini",
+        `${Math.round(ev.duree_ms / 1000)} s · ${dollars(ev.cout_usd)}${detail ? ` (${detail})` : ""}`);
+      break;
+    }
+    case "repos":
       finTravail();
+      rafraichirDepots();
       break;
     case "erreur":
       ligne("erreur", "erreur", ev.message);
@@ -155,7 +333,7 @@ function recevoir(ev) {
       break;
   }
   afficherCompteurs();
-  afficherEquipe(actifs);
+  afficherEquipe();
 }
 
 // ——— Connexion ———
@@ -213,7 +391,7 @@ function choisir(id) {
 function envoyer(e) {
   e.preventDefault();
   const texte = $("#texte").value.trim();
-  if (!texte || !etat.ws || etat.travail) return;
+  if (!texte || !etat.ws || etat.ws.readyState !== WebSocket.OPEN || etat.travail) return;
   bulle("moi", "", echapper(texte));
   etat.ws.send(JSON.stringify({ type: "message", texte }));
   $("#texte").value = "";
@@ -225,15 +403,23 @@ function envoyer(e) {
 }
 
 // ——— Démarrage ———
-async function demarrer() {
-  const r = await fetch("/api/etat");
-  const donnees = await r.json();
+async function rafraichirDepots() {
+  const donnees = await (await fetch("/api/etat")).json();
   etat.depots = donnees.depots;
   etat.equipe = donnees.equipe;
+  etat.outils = donnees.outils;
+  etat.modeles = donnees.modeles;
+  for (const u of donnees.usage) etat.usage.set(u.fenetre, u);
   $("#version").textContent = `v${donnees.version}`;
   $("#racine").textContent = `${donnees.depots.length} dépôts · ${donnees.racine}`;
+  const d = etat.depots.find((x) => x.id === etat.courant);
+  if (d) {
+    $("#branche-depot").textContent = d.branche;
+    $("#branche-depot").classList.toggle("protegee", ["main", "master"].includes(d.branche));
+  }
   afficherDepots();
   afficherEquipe();
+  afficherUsage();
 }
 
 $("#filtre").addEventListener("input", afficherDepots);
@@ -244,5 +430,9 @@ $("#texte").addEventListener("keydown", (e) => {
 $("#stop").addEventListener("click", () => etat.ws && etat.ws.send(JSON.stringify({ type: "stop" })));
 $("#nouvelle").addEventListener("click", () => etat.ws && etat.ws.send(JSON.stringify({ type: "nouvelle" })));
 $("#ouvrir-depots").addEventListener("click", () => document.body.classList.toggle("tiroir"));
+$("#form-agent").addEventListener("submit", enregistrerAgent);
+$("#annuler-agent").addEventListener("click", () => $("#editeur").close());
+$("#supprimer-agent").addEventListener("click", supprimerAgent);
+setInterval(afficherUsage, 60_000); // les comptes à rebours avancent
 
-demarrer();
+rafraichirDepots();

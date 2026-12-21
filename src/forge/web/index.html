@@ -19,6 +19,10 @@
     <input id="filtre" type="search" placeholder="Filtrer les dépôts…" aria-label="Filtrer les dépôts">
     <p id="racine" class="mono discret"></p>
     <ul id="liste-depots"></ul>
+    <section id="usage" aria-label="Usage Claude">
+      <h3>Usage Claude</h3>
+      <div id="jauges"><p class="discret mono">S'affiche après le premier échange.</p></div>
+    </section>
   </aside>
 
   <main>
@@ -54,6 +58,36 @@
       </div>
     </form>
   </main>
+
+  <dialog id="editeur" aria-labelledby="titre-editeur">
+    <form method="dialog" id="form-agent">
+      <h2 id="titre-editeur">Nouvel agent</h2>
+      <label>Nom
+        <input name="nom" required pattern="[a-z][a-z0-9-]{1,30}" placeholder="ex. documentaliste" autocomplete="off">
+        <small class="discret">Minuscules, chiffres et tirets.</small>
+      </label>
+      <label>Quand l'appeler
+        <input name="description" required placeholder="Ce que l'agent principal doit lui confier.">
+      </label>
+      <fieldset>
+        <legend>Outils <small class="discret">(aucun coché = tous)</small></legend>
+        <div id="choix-outils"></div>
+      </fieldset>
+      <label>Modèle
+        <select name="modele"></select>
+      </label>
+      <label>Consignes
+        <textarea name="consignes" rows="8" required placeholder="Comment il travaille, ce qu'il rend."></textarea>
+      </label>
+      <p id="erreur-agent" class="erreur-form" hidden></p>
+      <div class="actions-form">
+        <button type="button" id="supprimer-agent" class="bouton-fantome danger" hidden>Supprimer</button>
+        <span class="espace"></span>
+        <button type="button" id="annuler-agent" class="bouton-fantome">Annuler</button>
+        <button type="submit" class="bouton-plein">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="/static/forge.js"></script>
 </body>

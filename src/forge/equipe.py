@@ -9,18 +9,23 @@ Format d'un fichier :
     ---
     Consignes de l'agent…
 
-Le nom de l'agent est le nom du fichier sans `.md`.
+Le nom de l'agent est le nom du fichier sans `.md`. Les fichiers se gèrent aussi depuis l'app.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from claude_agent_sdk import AgentDefinition
 
 DOSSIER_PAR_DEFAUT = Path(__file__).resolve().parents[2] / "agents"
+NOM_VALIDE = re.compile(r"^[a-z][a-z0-9-]{1,30}$")
+NOMS_RESERVES = {"principal", "general-purpose"}
+OUTILS_CONNUS = ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "WebFetch", "WebSearch"]
+MODELES = ["inherit", "opus", "sonnet", "haiku"]
 
 
 @dataclass
@@ -40,7 +45,22 @@ class Membre:
         )
 
     def en_dict(self) -> dict:
-        return {"nom": self.nom, "description": self.description, "outils": self.outils}
+        return {
+            "nom": self.nom,
+            "description": self.description,
+            "consignes": self.consignes,
+            "outils": self.outils,
+            "modele": self.modele or "inherit",
+        }
+
+    def en_markdown(self) -> str:
+        lignes = ["---", f"description: {self.description}"]
+        if self.outils:
+            lignes.append(f"outils: {', '.join(self.outils)}")
+        if self.modele and self.modele != "inherit":
+            lignes.append(f"modele: {self.modele}")
+        lignes += ["---", self.consignes.strip(), ""]
+        return "\n".join(lignes)
 
 
 def dossier_agents() -> Path:
@@ -74,3 +94,37 @@ def charger_equipe(dossier: Path | None = None) -> list[Membre]:
     if not dossier.is_dir():
         return []
     return [lire_membre(f) for f in sorted(dossier.glob("*.md"))]
+
+
+def valider(donnees: dict) -> Membre:
+    """Construit un membre à partir de ce que la page envoie ; lève ValueError si c'est invalide."""
+    nom = str(donnees.get("nom", "")).strip().lower()
+    if not NOM_VALIDE.match(nom):
+        raise ValueError("Nom : minuscules, chiffres et tirets, 2 à 31 caractères, commençant par une lettre.")
+    if nom in NOMS_RESERVES:
+        raise ValueError(f"« {nom} » est réservé.")
+    description = " ".join(str(donnees.get("description", "")).split())
+    if not description:
+        raise ValueError("La description est obligatoire : c'est elle qui dit à l'agent principal quand l'appeler.")
+    consignes = str(donnees.get("consignes", "")).strip()
+    if not consignes:
+        raise ValueError("Les consignes sont obligatoires.")
+    outils = [o for o in donnees.get("outils") or [] if o in OUTILS_CONNUS] or None
+    modele = str(donnees.get("modele") or "inherit")
+    if modele not in MODELES:
+        raise ValueError(f"Modèle inconnu : {modele}.")
+    return Membre(nom=nom, description=description, consignes=consignes, outils=outils, modele=modele)
+
+
+def enregistrer(membre: Membre, dossier: Path | None = None) -> None:
+    dossier = dossier or dossier_agents()
+    dossier.mkdir(parents=True, exist_ok=True)
+    (dossier / f"{membre.nom}.md").write_text(membre.en_markdown(), encoding="utf-8")
+
+
+def supprimer(nom: str, dossier: Path | None = None) -> bool:
+    fichier = (dossier or dossier_agents()) / f"{nom}.md"
+    if not NOM_VALIDE.match(nom) or not fichier.exists():
+        return False
+    fichier.unlink()
+    return True
