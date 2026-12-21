@@ -10,7 +10,11 @@ uv run forge
 
 La page s'ouvre sur http://127.0.0.1:8680. Forge utilise la connexion de Claude Code ; si elle a expiré : `claude auth login`.
 
-Réglages : `FORGE_RACINE` (dossier où chercher les dépôts, `~/Documents/Perso` par défaut), `FORGE_AGENTS` (dossier des agents, `agents/` par défaut).
+Réglages : `FORGE_RACINE` (dossier où chercher les dépôts ; par défaut, celui où Forge est cloné, donc les dépôts voisins), `FORGE_AGENTS` (dossier des agents, `agents/` par défaut). Sous Windows, pour garder le réglage (puis rouvrir le terminal) :
+
+```powershell
+[Environment]::SetEnvironmentVariable("FORGE_RACINE", "C:\chemin\vers\mes projets", "User")
+```
 
 ## Agents
 

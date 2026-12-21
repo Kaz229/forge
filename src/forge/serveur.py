@@ -111,6 +111,7 @@ def etat(depot: str | None = None) -> dict:
     return {
         "version": __version__,
         "racine": str(racine()),
+        "racine_existe": racine().is_dir(),
         "depots": [{**d.en_dict(), "travaille": d.id in salles and salles[d.id].travaille} for d in trouver_depots()],
         "equipe": [m.en_dict() for m in equipe.charger_equipe(depot=depot)],
         "outils": equipe.OUTILS_CONNUS,

@@ -1,6 +1,6 @@
 import subprocess
 
-from forge.depots import trouver_depots
+from forge.depots import racine, racine_par_defaut, trouver_depots
 
 
 def creer_depot(chemin, message="Premier"):
@@ -34,3 +34,17 @@ def test_compte_les_modifications(tmp_path):
     (tmp_path / "alpha" / "a.txt").write_text("b")
 
     assert trouver_depots(tmp_path)[0].modifs == 2
+
+
+def test_racine_par_defaut_est_le_dossier_du_clone(tmp_path, monkeypatch):
+    creer_depot(tmp_path / "forge")
+    arbre = tmp_path / "forge" / ".claude" / "worktrees" / "essai"
+    subprocess.run(["git", "-C", str(tmp_path / "forge"), "worktree", "add", "-q", str(arbre)], check=True)
+
+    assert racine_par_defaut(tmp_path / "forge") == tmp_path
+    assert racine_par_defaut(arbre).resolve() == tmp_path.resolve()
+
+    monkeypatch.setenv("FORGE_RACINE", "")
+    assert racine() == racine_par_defaut()
+    monkeypatch.setenv("FORGE_RACINE", str(tmp_path))
+    assert racine() == tmp_path

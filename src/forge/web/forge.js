@@ -5,7 +5,7 @@ const $ = (s, racine = document) => racine.querySelector(s);
 const $$ = (s, racine = document) => [...racine.querySelectorAll(s)];
 
 const etat = {
-  depots: [], equipe: [], outils: [], modeles: [], racine: "",
+  depots: [], equipe: [], outils: [], modeles: [], racine: "", racineExiste: true,
   usage: new Map(),          // fenêtre → dernière info d'usage Claude
   courant: null,             // id du dépôt ouvert
   ws: null, travail: false, rejeu: false,
@@ -144,7 +144,8 @@ function afficherDepots() {
     li.querySelector("button").addEventListener("click", () => choisir(d.id));
     liste.appendChild(li);
   }
-  if (!visibles.length) liste.innerHTML = `<li class="vide">Aucun dépôt ${filtre ? "ne correspond" : "trouvé"}.</li>`;
+  if (!etat.racineExiste) liste.innerHTML = `<li class="vide">Dossier introuvable : ${echapper(etat.racine)}.<br>Indique le tien avec la variable FORGE_RACINE, puis relance Forge.</li>`;
+  else if (!visibles.length) liste.innerHTML = `<li class="vide">Aucun dépôt ${filtre ? "ne correspond" : "trouvé"}.</li>`;
   $("#nb-depots").textContent = etat.depots.length;
 }
 
@@ -967,7 +968,7 @@ function envoyer(e) {
 async function rafraichirEtat() {
   const parametre = etat.courant ? `?depot=${encodeURIComponent(etat.courant)}` : "";
   const d = await api("GET", `/api/etat${parametre}`);
-  Object.assign(etat, { depots: d.depots, equipe: d.equipe, outils: d.outils, modeles: d.modeles, racine: d.racine });
+  Object.assign(etat, { depots: d.depots, equipe: d.equipe, outils: d.outils, modeles: d.modeles, racine: d.racine, racineExiste: d.racine_existe });
   for (const u of d.usage) etat.usage.set(u.fenetre, u);
   $("#version").textContent = `v${d.version}`;
   afficherDepots();
