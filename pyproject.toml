@@ -3,6 +3,7 @@ name = "forge"
 version = "0.4.0"
 description = "Atelier local : travailler sur ses dépôts git avec un agent principal qui délègue à des agents spécialisés"
 readme = "README.md"
+license = "MIT"
 authors = [
     { name = "Kaz229", email = "Kaz229@users.noreply.github.com" }
 ]
