@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forge</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/forge.css">
+</head>
+<body>
+  <aside id="depots" aria-label="Dépôts">
+    <header class="marque">
+      <span class="enclume" aria-hidden="true"></span>
+      <h1>Forge</h1>
+      <span id="version" class="mono discret"></span>
+    </header>
+    <input id="filtre" type="search" placeholder="Filtrer les dépôts…" aria-label="Filtrer les dépôts">
+    <p id="racine" class="mono discret"></p>
+    <ul id="liste-depots"></ul>
+    <section id="usage" aria-label="Usage Claude">
+      <h3>Usage Claude</h3>
+      <div id="jauges"><p class="discret mono">S'affiche après le premier échange.</p></div>
+    </section>
+  </aside>
+
+  <main>
+    <header id="barre">
+      <button id="ouvrir-depots" class="bouton-fantome" aria-label="Choisir un dépôt">☰</button>
+      <div class="titre-depot">
+        <h2 id="nom-depot">Choisis un dépôt</h2>
+        <span id="branche-depot" class="mono puce" hidden></span>
+      </div>
+      <div class="compteurs mono" aria-label="Indicateurs de la session">
+        <span title="Coût de la session"><b id="cpt-cout">0,00 $</b> coût</span>
+        <span title="Délégations aux agents"><b id="cpt-deleg">0</b> délégations</span>
+        <span title="Durée du dernier échange"><b id="cpt-duree">–</b> dernier</span>
+      </div>
+      <button id="nouvelle" class="bouton-fantome" title="Repartir d'une conversation vide" disabled>Nouvelle</button>
+    </header>
+
+    <section id="equipe" aria-label="Équipe d'agents"></section>
+
+    <section id="fil" aria-live="polite">
+      <div class="accueil">
+        <p class="grand">Un dépôt, une demande.</p>
+        <p class="discret">L'agent principal lit ta demande et la confie aux agents de l'équipe. Il ne pousse jamais et ne touche pas à <span class="mono">main</span>.</p>
+      </div>
+    </section>
+
+    <form id="saisie">
+      <textarea id="texte" rows="2" placeholder="Que faut-il faire ?" disabled></textarea>
+      <div class="actions">
+        <span id="statut" class="mono discret">hors ligne</span>
+        <button id="stop" type="button" class="bouton-fantome" hidden>Arrêter</button>
+        <button id="envoyer" type="submit" disabled>Envoyer</button>
+      </div>
+    </form>
+  </main>
+
+  <dialog id="editeur" aria-labelledby="titre-editeur">
+    <form method="dialog" id="form-agent">
+      <h2 id="titre-editeur">Nouvel agent</h2>
+      <label>Nom
+        <input name="nom" required pattern="[a-z][a-z0-9-]{1,30}" placeholder="ex. documentaliste" autocomplete="off">
+        <small class="discret">Minuscules, chiffres et tirets.</small>
+      </label>
+      <label>Quand l'appeler
+        <input name="description" required placeholder="Ce que l'agent principal doit lui confier.">
+      </label>
+      <fieldset>
+        <legend>Outils <small class="discret">(aucun coché = tous)</small></legend>
+        <div id="choix-outils"></div>
+      </fieldset>
+      <label>Modèle
+        <select name="modele"></select>
+      </label>
+      <label>Consignes
+        <textarea name="consignes" rows="8" required placeholder="Comment il travaille, ce qu'il rend."></textarea>
+      </label>
+      <p id="erreur-agent" class="erreur-form" hidden></p>
+      <div class="actions-form">
+        <button type="button" id="supprimer-agent" class="bouton-fantome danger" hidden>Supprimer</button>
+        <span class="espace"></span>
+        <button type="button" id="annuler-agent" class="bouton-fantome">Annuler</button>
+        <button type="submit" class="bouton-plein">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/forge.js"></script>
+</body>
+</html>
