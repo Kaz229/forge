@@ -1,0 +1,175 @@
+/* Forge : fer, braise et papier. Une seule couleur forte : la braise. */
+:root {
+  --fond: #f4efe7;
+  --surface: #fbf8f3;
+  --creux: #ebe4d9;
+  --trait: #d9cfc1;
+  --texte: #1c1916;
+  --discret: #7a7065;
+  --braise: #d4470c;
+  --braise-doux: #d4470c1a;
+  --ok: #3d7a4a;
+  --alerte: #b3261e;
+  --rayon: 10px;
+  --titre: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #121110;
+    --surface: #1b1917;
+    --creux: #24211e;
+    --trait: #34302b;
+    --texte: #ede6dc;
+    --discret: #8f857a;
+    --braise: #ff6b1f;
+    --braise-doux: #ff6b1f1f;
+    --ok: #74c58a;
+    --alerte: #ff7a6e;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  background: var(--fond);
+  color: var(--texte);
+  font: 15px/1.5 var(--titre);
+}
+.mono { font-family: var(--mono); font-size: 0.82em; }
+.discret { color: var(--discret); }
+button, textarea, input { font: inherit; color: inherit; }
+
+/* Colonne des dépôts */
+#depots {
+  border-right: 1px solid var(--trait);
+  background: var(--surface);
+  display: flex; flex-direction: column;
+  min-height: 0;
+  padding: 18px 14px 10px;
+}
+.marque { display: flex; align-items: baseline; gap: 10px; padding: 0 6px 14px; }
+.marque h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.03em; }
+.enclume {
+  width: 14px; height: 14px; align-self: center;
+  background: var(--braise);
+  clip-path: polygon(0 0, 100% 0, 80% 45%, 80% 100%, 20% 100%, 20% 45%);
+  box-shadow: 0 0 18px var(--braise);
+}
+#filtre {
+  width: 100%; padding: 8px 10px;
+  border: 1px solid var(--trait); border-radius: var(--rayon);
+  background: var(--fond);
+}
+#filtre:focus, textarea:focus { outline: 2px solid var(--braise); outline-offset: -1px; }
+#racine { margin: 8px 6px 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#liste-depots { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+#liste-depots button {
+  width: 100%; text-align: left; cursor: pointer;
+  background: none; border: 0; border-radius: var(--rayon);
+  padding: 9px 10px; margin: 1px 0;
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 8px;
+}
+#liste-depots button:hover { background: var(--creux); }
+#liste-depots button[aria-current="true"] { background: var(--braise-doux); box-shadow: inset 3px 0 0 var(--braise); }
+.depot-nom { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.depot-meta { grid-column: 1 / -1; color: var(--discret); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modifs { color: var(--braise); font-weight: 500; }
+
+/* Zone principale */
+main { display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; height: 100vh; }
+#barre {
+  display: flex; align-items: center; gap: 16px;
+  padding: 14px 24px; border-bottom: 1px solid var(--trait);
+}
+#ouvrir-depots { display: none; }
+.titre-depot { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+.titre-depot h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.puce { padding: 2px 8px; border-radius: 99px; background: var(--creux); }
+.puce.protegee { background: var(--braise-doux); color: var(--braise); }
+.compteurs { display: flex; gap: 18px; color: var(--discret); }
+.compteurs b { color: var(--texte); font-weight: 500; font-size: 1.15em; }
+.bouton-fantome {
+  background: none; border: 1px solid var(--trait); border-radius: var(--rayon);
+  padding: 6px 12px; cursor: pointer;
+}
+.bouton-fantome:hover:not(:disabled) { border-color: var(--braise); color: var(--braise); }
+button:disabled { opacity: 0.4; cursor: default; }
+
+/* Équipe */
+#equipe { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 24px; border-bottom: 1px solid var(--trait); }
+.membre {
+  display: flex; align-items: center; gap: 7px;
+  padding: 5px 11px 5px 9px; border-radius: 99px;
+  border: 1px solid var(--trait); background: var(--surface);
+  font-family: var(--mono); font-size: 12.5px;
+}
+.membre .voyant { width: 8px; height: 8px; border-radius: 50%; background: var(--trait); }
+.membre.actif { border-color: var(--braise); }
+.membre.actif .voyant { background: var(--braise); box-shadow: 0 0 10px var(--braise); animation: braise 1.2s ease-in-out infinite; }
+.membre .nb { color: var(--discret); }
+@keyframes braise { 50% { opacity: 0.35; } }
+
+/* Fil de discussion */
+#fil { overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.accueil { margin: auto; max-width: 440px; text-align: center; }
+.accueil .grand { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; margin: 0 0 8px; }
+.bulle { max-width: 760px; }
+.bulle.moi {
+  align-self: flex-end; background: var(--texte); color: var(--fond);
+  padding: 10px 14px; border-radius: var(--rayon) var(--rayon) 2px var(--rayon);
+  white-space: pre-wrap;
+}
+.bulle.agent { border-left: 2px solid var(--trait); padding: 2px 0 2px 14px; }
+.bulle.agent.principal { border-left-color: var(--braise); }
+.qui { font-family: var(--mono); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--discret); margin-bottom: 2px; }
+.principal .qui { color: var(--braise); }
+.bulle p { margin: 0 0 8px; }
+.bulle p:last-child { margin-bottom: 0; }
+.bulle pre { background: var(--creux); padding: 10px 12px; border-radius: 8px; overflow-x: auto; font: 12.5px/1.5 var(--mono); }
+.bulle code { font-family: var(--mono); font-size: 0.88em; background: var(--creux); padding: 1px 4px; border-radius: 4px; }
+.bulle pre code { background: none; padding: 0; }
+.ligne {
+  font-family: var(--mono); font-size: 12.5px; color: var(--discret);
+  display: flex; gap: 10px; align-items: baseline; max-width: 760px;
+}
+.ligne .etiquette { flex: none; min-width: 86px; }
+.ligne .detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ligne.delegation { color: var(--texte); }
+.ligne.delegation .etiquette { color: var(--braise); }
+.ligne.refus, .ligne.erreur { color: var(--alerte); }
+.ligne.fin { border-top: 1px dashed var(--trait); padding-top: 8px; margin-top: 4px; }
+.ligne.retour .etiquette { color: var(--ok); }
+
+/* Saisie */
+#saisie { border-top: 1px solid var(--trait); padding: 14px 24px 18px; background: var(--surface); }
+#saisie textarea {
+  width: 100%; resize: none; padding: 10px 12px;
+  border: 1px solid var(--trait); border-radius: var(--rayon); background: var(--fond);
+}
+.actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+#statut { flex: 1; }
+#statut.travail { color: var(--braise); }
+#envoyer {
+  background: var(--braise); color: #fff; border: 0; border-radius: var(--rayon);
+  padding: 8px 18px; font-weight: 600; cursor: pointer;
+}
+
+/* Mobile */
+@media (max-width: 760px) {
+  body { grid-template-columns: 1fr; }
+  #depots {
+    position: fixed; inset: 0 25% 0 0; z-index: 10;
+    transform: translateX(-102%); transition: transform 0.2s ease;
+    box-shadow: 0 0 40px #0006;
+  }
+  body.tiroir #depots { transform: none; }
+  #ouvrir-depots { display: block; }
+  #barre { padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
+  .compteurs { order: 5; width: 100%; gap: 14px; }
+  #equipe, #fil, #saisie { padding-left: 14px; padding-right: 14px; }
+  .titre-depot h2 { font-size: 18px; }
+}
