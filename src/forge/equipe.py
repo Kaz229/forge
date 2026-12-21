@@ -10,6 +10,10 @@ Format d'un fichier :
     Consignes de l'agent…
 
 Le nom de l'agent est le nom du fichier sans `.md`. Les fichiers se gèrent aussi depuis l'app.
+
+Deux portées : l'équipe commune (`agents/*.md`) sert à tous les dépôts ; les agents propres à
+un dépôt vivent dans `agents/projets/<dépôt>/*.md` et s'ajoutent à l'équipe commune (ou la
+remplacent pour un même nom) sur ce dépôt seulement.
 """
 
 from __future__ import annotations
@@ -35,6 +39,7 @@ class Membre:
     consignes: str
     outils: list[str] | None
     modele: str | None
+    portee: str = "commune"  # « commune » ou « projet »
 
     def definition(self) -> AgentDefinition:
         return AgentDefinition(
@@ -51,6 +56,8 @@ class Membre:
             "consignes": self.consignes,
             "outils": self.outils,
             "modele": self.modele or "inherit",
+            "portee": self.portee,
+            "markdown": self.en_markdown(),
         }
 
     def en_markdown(self) -> str:
@@ -67,8 +74,19 @@ def dossier_agents() -> Path:
     return Path(os.environ.get("FORGE_AGENTS", DOSSIER_PAR_DEFAUT)).expanduser()
 
 
-def lire_membre(fichier: Path) -> Membre:
-    texte = fichier.read_text(encoding="utf-8")
+def dossier_projet(depot: str, base: Path | None = None) -> Path:
+    """Dossier des agents propres à un dépôt (l'identifiant peut contenir des « / »)."""
+    if not depot or ".." in depot.split("/") or depot.startswith("/"):
+        raise ValueError(f"Dépôt invalide : {depot!r}")
+    return (base or dossier_agents()) / "projets" / depot.replace("/", "__")
+
+
+def lire_membre(fichier: Path, portee: str = "commune") -> Membre:
+    return analyser(fichier.read_text(encoding="utf-8"), fichier.stem, portee, fichier.name)
+
+
+def analyser(texte: str, nom: str, portee: str = "commune", source: str = "") -> Membre:
+    """Lit le Markdown d'un agent (en-tête + consignes)."""
     entete: dict[str, str] = {}
     corps = texte
     if texte.startswith("---"):
@@ -78,22 +96,31 @@ def lire_membre(fichier: Path) -> Membre:
             if sep:
                 entete[cle.strip().lower()] = valeur.strip()
     if not entete.get("description"):
-        raise ValueError(f"{fichier.name} : il manque « description » dans l'en-tête.")
+        raise ValueError(f"{source or nom} : il manque « description » dans l'en-tête.")
     outils = [o.strip() for o in entete.get("outils", "").split(",") if o.strip()] or None
     return Membre(
-        nom=fichier.stem,
+        nom=nom,
         description=entete["description"],
         consignes=corps.strip(),
         outils=outils,
         modele=entete.get("modele") or None,
+        portee=portee,
     )
 
 
-def charger_equipe(dossier: Path | None = None) -> list[Membre]:
+def charger_equipe(dossier: Path | None = None, depot: str | None = None) -> list[Membre]:
+    """L'équipe commune, plus les agents propres à `depot` s'il est donné."""
     dossier = dossier or dossier_agents()
-    if not dossier.is_dir():
-        return []
-    return [lire_membre(f) for f in sorted(dossier.glob("*.md"))]
+    membres: dict[str, Membre] = {}
+    if dossier.is_dir():
+        for f in sorted(dossier.glob("*.md")):
+            membres[f.stem] = lire_membre(f)
+    if depot:
+        propre = dossier_projet(depot, dossier)
+        if propre.is_dir():
+            for f in sorted(propre.glob("*.md")):
+                membres[f.stem] = lire_membre(f, "projet")
+    return sorted(membres.values(), key=lambda m: m.nom)
 
 
 def valider(donnees: dict) -> Membre:
@@ -113,18 +140,35 @@ def valider(donnees: dict) -> Membre:
     modele = str(donnees.get("modele") or "inherit")
     if modele not in MODELES:
         raise ValueError(f"Modèle inconnu : {modele}.")
-    return Membre(nom=nom, description=description, consignes=consignes, outils=outils, modele=modele)
+    portee = "projet" if donnees.get("portee") == "projet" else "commune"
+    return Membre(nom=nom, description=description, consignes=consignes, outils=outils, modele=modele, portee=portee)
 
 
-def enregistrer(membre: Membre, dossier: Path | None = None) -> None:
-    dossier = dossier or dossier_agents()
-    dossier.mkdir(parents=True, exist_ok=True)
-    (dossier / f"{membre.nom}.md").write_text(membre.en_markdown(), encoding="utf-8")
+def valider_markdown(nom: str, texte: str, portee: str = "commune") -> Membre:
+    """Valide un agent écrit directement en Markdown (onglet « fichier » de l'app)."""
+    try:
+        brut = analyser(texte, nom, portee)
+    except ValueError as e:
+        raise ValueError(str(e)) from e
+    return valider({**brut.en_dict(), "nom": nom, "outils": brut.outils or []})
 
 
-def supprimer(nom: str, dossier: Path | None = None) -> bool:
-    fichier = (dossier or dossier_agents()) / f"{nom}.md"
-    if not NOM_VALIDE.match(nom) or not fichier.exists():
+def fichier_de(nom: str, portee: str = "commune", depot: str | None = None, dossier: Path | None = None) -> Path:
+    base = dossier_projet(depot or "", dossier) if portee == "projet" else (dossier or dossier_agents())
+    return base / f"{nom}.md"
+
+
+def enregistrer(membre: Membre, dossier: Path | None = None, depot: str | None = None) -> None:
+    fichier = fichier_de(membre.nom, membre.portee, depot, dossier)
+    fichier.parent.mkdir(parents=True, exist_ok=True)
+    fichier.write_text(membre.en_markdown(), encoding="utf-8")
+
+
+def supprimer(nom: str, dossier: Path | None = None, portee: str = "commune", depot: str | None = None) -> bool:
+    if not NOM_VALIDE.match(nom):
+        return False
+    fichier = fichier_de(nom, portee, depot, dossier)
+    if not fichier.exists():
         return False
     fichier.unlink()
     return True

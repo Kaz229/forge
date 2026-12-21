@@ -4,70 +4,161 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Forge</title>
+  <script>document.documentElement.dataset.theme = localStorage.getItem("forge-theme") || "auto";</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/forge.css">
 </head>
 <body>
-  <aside id="depots" aria-label="Dépôts">
+<div class="coque">
+
+  <!-- ════════ Colonne gauche : dépôts et usage ════════ -->
+  <aside id="gauche" class="colonne" aria-label="Dépôts">
     <header class="marque">
       <span class="enclume" aria-hidden="true"></span>
       <h1>Forge</h1>
-      <span id="version" class="mono discret"></span>
+      <button type="button" class="fermer-tiroir icone" data-fermer="gauche" aria-label="Fermer">✕</button>
     </header>
-    <input id="filtre" type="search" placeholder="Filtrer les dépôts…" aria-label="Filtrer les dépôts">
-    <p id="racine" class="mono discret"></p>
+    <p class="local mono"><span class="pastille"></span><span id="version">v–</span> · 127.0.0.1:8680</p>
+
+    <div class="recherche">
+      <input id="filtre" type="search" placeholder="Filtrer les dépôts…" aria-label="Filtrer les dépôts">
+      <button type="button" class="touche mono" id="ouvrir-palette" title="Palette de commandes">⌘K</button>
+    </div>
+
+    <div class="titre-section"><span>Dépôts</span><span id="nb-depots" class="mono discret"></span></div>
     <ul id="liste-depots"></ul>
+
+    <button type="button" id="nouveau-depot" class="bouton-pointille">+ Cloner ou créer un dépôt</button>
+
     <section id="usage" aria-label="Usage Claude">
-      <h3>Usage Claude</h3>
-      <div id="jauges"><p class="discret mono">S'affiche après le premier échange.</p></div>
+      <div class="titre-section"><span>Usage Claude</span><span class="mono discret">abonnement</span></div>
+      <div id="jauges"><p class="discret mono petit">S'affiche après le premier échange.</p></div>
     </section>
   </aside>
 
-  <main>
+  <!-- ════════ Centre : l'atelier ════════ -->
+  <main id="centre">
     <header id="barre">
-      <button id="ouvrir-depots" class="bouton-fantome" aria-label="Choisir un dépôt">☰</button>
-      <div class="titre-depot">
+      <button type="button" class="icone seulement-mobile" data-ouvrir="gauche" aria-label="Dépôts">☰</button>
+      <div class="titre-projet">
         <h2 id="nom-depot">Choisis un dépôt</h2>
-        <span id="branche-depot" class="mono puce" hidden></span>
+        <span id="branche-depot" class="puce mono" hidden></span>
+        <span id="modifs-depot" class="puce mono discret" hidden></span>
       </div>
-      <div class="compteurs mono" aria-label="Indicateurs de la session">
-        <span title="Coût de la session"><b id="cpt-cout">0,00 $</b> coût</span>
-        <span title="Délégations aux agents"><b id="cpt-deleg">0</b> délégations</span>
-        <span title="Durée du dernier échange"><b id="cpt-duree">–</b> dernier</span>
+      <div class="outils-barre">
+        <button type="button" class="pilule" id="voir-claude" disabled title="Règles du projet (CLAUDE.md)">CLAUDE.md</button>
+        <button type="button" class="pilule" id="voir-changements" disabled title="Fichiers modifiés">Changements <span class="compte mono" id="cpt-fichiers">0</span></button>
+        <button type="button" class="pilule icone" id="theme" title="Thème : automatique">◐</button>
+        <button type="button" class="pilule" id="nouvelle" disabled title="Effacer le fil et repartir de zéro">Nouvelle</button>
       </div>
-      <button id="nouvelle" class="bouton-fantome" title="Repartir d'une conversation vide" disabled>Nouvelle</button>
     </header>
+
+    <section id="indicateurs" class="mono" aria-label="Indicateurs du dépôt">
+      <span><b id="cpt-cout">0,00 $</b> coût</span>
+      <span><b id="cpt-deleg">0</b> délégations</span>
+      <span><b id="cpt-taches">–</b> tâches</span>
+      <span><b id="cpt-duree">–</b> dernier échange</span>
+    </section>
 
     <section id="equipe" aria-label="Équipe d'agents"></section>
 
     <section id="fil" aria-live="polite">
       <div class="accueil">
         <p class="grand">Un dépôt, une demande.</p>
-        <p class="discret">L'agent principal lit ta demande et la confie aux agents de l'équipe. Il ne pousse jamais et ne touche pas à <span class="mono">main</span>.</p>
+        <p class="discret">L'agent principal découpe ta demande et la confie à l'équipe. Les push et les PR attendent ton accord ; rien ne touche à <span class="mono">main</span>.</p>
       </div>
     </section>
 
     <form id="saisie">
-      <textarea id="texte" rows="2" placeholder="Que faut-il faire ?" disabled></textarea>
-      <div class="actions">
+      <textarea id="texte" rows="2" placeholder="Dis à la forge ce qu'il faut faire… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)" disabled></textarea>
+      <div class="barre-saisie">
+        <label class="interrupteur" title="L'agent principal propose un plan sans rien exécuter ; tu le lances ensuite">
+          <input type="checkbox" id="plan-seul"><span class="glissiere"></span><span>Plan seul</span>
+        </label>
+        <label class="plafond" title="Arrête l'échange si son coût estimé dépasse ce montant">
+          <span>Plafond</span>
+          <select id="plafond" class="mono">
+            <option value="">aucun</option>
+            <option value="0.5">0,50 $</option>
+            <option value="1">1 $</option>
+            <option value="2.5">2,50 $</option>
+            <option value="5">5 $</option>
+          </select>
+        </label>
         <span id="statut" class="mono discret">hors ligne</span>
-        <button id="stop" type="button" class="bouton-fantome" hidden>Arrêter</button>
-        <button id="envoyer" type="submit" disabled>Envoyer</button>
+        <span class="espace"></span>
+        <span id="estimation" class="mono discret" hidden></span>
+        <button id="stop" type="button" class="pilule" hidden>Arrêter</button>
+        <button id="envoyer" type="submit" class="bouton-braise" disabled>Forger ↵</button>
       </div>
     </form>
   </main>
 
-  <dialog id="editeur" aria-labelledby="titre-editeur">
-    <form method="dialog" id="form-agent">
-      <h2 id="titre-editeur">Nouvel agent</h2>
-      <label>Nom
-        <input name="nom" required pattern="[a-z][a-z0-9-]{1,30}" placeholder="ex. documentaliste" autocomplete="off">
-        <small class="discret">Minuscules, chiffres et tirets.</small>
-      </label>
+  <!-- ════════ Colonne droite : changements, retours, garde-fous ════════ -->
+  <aside id="droite" class="colonne" aria-label="Panneau du dépôt">
+    <div class="onglets" role="tablist">
+      <button type="button" role="tab" class="onglet" data-onglet="changements" aria-selected="true">Changements</button>
+      <button type="button" role="tab" class="onglet" data-onglet="retours" aria-selected="false">Retours <span class="compte mono" id="cpt-points">0</span></button>
+      <button type="button" role="tab" class="onglet" data-onglet="garde" aria-selected="false">Garde-fous</button>
+      <button type="button" class="fermer-tiroir icone" data-fermer="droite" aria-label="Fermer">✕</button>
+    </div>
+
+    <div class="panneau" id="p-changements">
+      <div class="entete-panneau">
+        <span id="resume-changements" class="mono discret">Aucun dépôt choisi.</span>
+        <button type="button" class="icone" id="rafraichir-changements" title="Actualiser">↻</button>
+      </div>
+      <div id="liste-changements"></div>
+    </div>
+
+    <div class="panneau" id="p-retours" hidden>
+      <p class="aide">Avant chaque demande, Forge prend une photo du dossier (fichiers suivis ou non, hors <code>.gitignore</code>). « Revenir avant » remet tout le dossier dans cet état et supprime les fichiers apparus depuis. Les commits et les branches ne bougent pas.</p>
+      <ol id="liste-points"></ol>
+    </div>
+
+    <div class="panneau" id="p-garde" hidden>
+      <h3>Tester une commande</h3>
+      <div class="simulateur">
+        <select id="sim-agent" class="mono" aria-label="Agent"></select>
+        <input id="sim-commande" class="mono" value="git push origin main" aria-label="Commande">
+      </div>
+      <div id="verdict" class="verdict"></div>
+      <h3>Règles</h3>
+      <ul class="regles">
+        <li><b>Refusé</b> pour tous : push sur <code>main</code> ou <code>master</code>, push forcé, commit sur <code>main</code>, suppression hors du dépôt.</li>
+        <li><b>Réservé à l'agent git</b> : push, PR, clonage, commandes qui effacent du travail (<code>reset --hard</code>, <code>clean -f</code>…).</li>
+        <li><b>Avec ton accord</b> : push, création ou fusion de PR, commandes qui effacent du travail.</li>
+        <li><b>Plan seul</b> : aucun agent lancé, aucun fichier écrit.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+<div id="voile" hidden></div>
+
+<!-- ════════ Éditeur d'agent ════════ -->
+<dialog id="editeur" aria-labelledby="titre-editeur">
+  <form id="form-agent" method="dialog">
+    <h2 id="titre-editeur">Nouvel agent</h2>
+    <div class="onglets petits" role="tablist">
+      <button type="button" class="onglet" data-vue="formulaire" aria-selected="true">Configuration</button>
+      <button type="button" class="onglet" data-vue="markdown" aria-selected="false">Fichier <span class="mono" id="nom-fichier">agent.md</span></button>
+    </div>
+    <div id="vue-formulaire">
+      <div class="deux">
+        <label>Nom
+          <input name="nom" pattern="[a-z][a-z0-9\-]{1,30}" placeholder="ex. documentaliste" autocomplete="off">
+        </label>
+        <label>Portée
+          <select name="portee">
+            <option value="commune">Équipe commune (tous les dépôts)</option>
+            <option value="projet">Propre au dépôt ouvert</option>
+          </select>
+        </label>
+      </div>
       <label>Quand l'appeler
-        <input name="description" required placeholder="Ce que l'agent principal doit lui confier.">
+        <input name="description" placeholder="Ce que l'agent principal doit lui confier.">
       </label>
       <fieldset>
         <legend>Outils <small class="discret">(aucun coché = tous)</small></legend>
@@ -77,18 +168,58 @@
         <select name="modele"></select>
       </label>
       <label>Consignes
-        <textarea name="consignes" rows="8" required placeholder="Comment il travaille, ce qu'il rend."></textarea>
+        <textarea name="consignes" rows="7" placeholder="Comment il travaille, ce qu'il rend."></textarea>
       </label>
-      <p id="erreur-agent" class="erreur-form" hidden></p>
-      <div class="actions-form">
-        <button type="button" id="supprimer-agent" class="bouton-fantome danger" hidden>Supprimer</button>
-        <span class="espace"></span>
-        <button type="button" id="annuler-agent" class="bouton-fantome">Annuler</button>
-        <button type="submit" class="bouton-plein">Enregistrer</button>
-      </div>
-    </form>
-  </dialog>
+    </div>
+    <div id="vue-markdown" hidden>
+      <textarea id="markdown-agent" class="mono" rows="16" spellcheck="false"></textarea>
+      <p class="discret petit">L'en-tête accepte <code>description</code>, <code>outils</code> et <code>modele</code>.</p>
+    </div>
+    <p id="erreur-agent" class="erreur-form" hidden></p>
+    <div class="actions-form">
+      <button type="button" id="supprimer-agent" class="pilule danger" hidden>Supprimer</button>
+      <span class="espace"></span>
+      <button type="button" class="pilule" data-fermer-dialogue>Annuler</button>
+      <button type="submit" class="bouton-braise">Enregistrer</button>
+    </div>
+  </form>
+</dialog>
 
-  <script src="/static/forge.js"></script>
+<!-- ════════ CLAUDE.md ════════ -->
+<dialog id="dialogue-claude" aria-labelledby="titre-claude">
+  <h2 id="titre-claude">CLAUDE.md</h2>
+  <p class="discret petit">Les règles du dépôt, lues par tous les agents. Pour les changer, modifie le fichier ou demande-le à un agent.</p>
+  <pre id="contenu-claude" class="bloc-code"></pre>
+  <div class="actions-form"><span class="espace"></span><button type="button" class="pilule" data-fermer-dialogue>Fermer</button></div>
+</dialog>
+
+<!-- ════════ Nouveau dépôt ════════ -->
+<dialog id="dialogue-depot" aria-labelledby="titre-depot">
+  <form id="form-depot" method="dialog">
+    <h2 id="titre-depot">Cloner ou créer un dépôt</h2>
+    <label>Adresse à cloner <small class="discret">(vide = nouveau dépôt)</small>
+      <input name="url" class="mono" placeholder="https://github.com/moi/projet.git" autocomplete="off">
+    </label>
+    <label>Nom du dossier <small class="discret">(déduit de l'adresse si vide)</small>
+      <input name="nom" class="mono" placeholder="projet" autocomplete="off">
+    </label>
+    <p class="discret petit">Il sera placé dans <span class="mono" id="racine-depot"></span>.</p>
+    <p id="erreur-depot" class="erreur-form" hidden></p>
+    <div class="actions-form">
+      <span class="espace"></span>
+      <button type="button" class="pilule" data-fermer-dialogue>Annuler</button>
+      <button type="submit" class="bouton-braise" id="valider-depot">Ajouter à Forge</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- ════════ Palette ⌘K ════════ -->
+<dialog id="palette" aria-label="Palette de commandes">
+  <input id="palette-saisie" placeholder="Un dépôt, un agent, une action…" autocomplete="off">
+  <ul id="palette-liste" role="listbox"></ul>
+</dialog>
+
+<div id="toasts" aria-live="polite"></div>
+<script src="/static/forge.js"></script>
 </body>
 </html>

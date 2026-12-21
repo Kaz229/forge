@@ -14,7 +14,7 @@ Réglages : `FORGE_RACINE` (dossier où chercher les dépôts, `~/Documents/Pers
 
 ## Agents
 
-Depuis l'app : cliquer sur un agent pour le modifier, ou sur « + agent ». Chaque agent est un fichier `agents/<nom>.md` :
+Depuis l'app : cliquer sur un agent pour le modifier, ou sur « + agent ». Un agent est commun à tous les dépôts (`agents/<nom>.md`) ou propre à un dépôt (`agents/projets/<dépôt>/<nom>.md`) :
 
 ```markdown
 ---
@@ -24,6 +24,17 @@ modele: inherit
 ---
 Consignes de l'agent.
 ```
+
+## Dans l'app
+
+- **Plan seul** : l'agent principal propose un plan, tu le lances d'un clic.
+- **Plafond** : coupe une demande si son coût estimé dépasse le montant choisi.
+- **Changements** (panneau de droite) : le diff des fichiers modifiés, en direct.
+- **Retours** : remet le dossier dans son état d'avant une demande (photo git prise avant chaque demande).
+- **Garde-fous** : tester une commande contre les règles.
+- **⌘K** : aller à un dépôt, un agent ou une action.
+
+Les fils de discussion, les sessions Claude et l'usage sont gardés dans `data/` (ignoré par git).
 
 ## Garde-fous
 

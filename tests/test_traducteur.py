@@ -102,3 +102,32 @@ def test_agent_en_arriere_plan_rendu_a_la_fin_de_sa_tache():
     assert evs == [{"type": "retour", "agent": "git", "erreur": False}, {"type": "tache", "id": 1, "etat": "fait"}]
     assert t.traduire(TaskNotificationMessage(subtype="task_notification", data={}, task_id="k1", status="completed",
                                               output_file="", summary="", uuid="u3", session_id="s")) == []
+
+
+def test_calibrage_du_cout_estime():
+    from pathlib import Path
+
+    from forge.atelier import Atelier
+
+    a = Atelier(Path("."), [])
+    a.calibrer(0.47, 0.16)
+    assert a.calibrage == pytest.approx(0.47 / 0.16)
+    a.calibrer(0.20, 0.10)
+    assert a.calibrage == pytest.approx((0.47 / 0.16 + 2.0) / 2)
+    a.calibrer(5.0, 0.0001)  # trop petit pour apprendre quoi que ce soit
+    assert a.calibrage == pytest.approx((0.47 / 0.16 + 2.0) / 2)
+
+
+def test_plan_propose_en_mode_plan_seul():
+    t = Traducteur()
+    t.propose = True
+    assert t.poser_plan([{"agent": "codeur", "tache": "A"}])["propose"] is True
+
+
+def test_estimation_cumulee():
+    t = Traducteur()
+    t.traduire(assistant(TextBlock("a"), mid="m1", usage={"output_tokens": 1_000_000}))
+    t.traduire(ResultMessage(subtype="success", duration_ms=1, duration_api_ms=1, is_error=False,
+                             num_turns=1, session_id="s", total_cost_usd=20))
+    t.traduire(assistant(TextBlock("b"), mid="m2", usage={"output_tokens": 1_000_000}))
+    assert t.estime == pytest.approx(40.0)

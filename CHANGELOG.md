@@ -1,5 +1,24 @@
 # Journal des versions
 
+## 0.3.0
+
+### Nouveautés
+
+- Nouvelle disposition en trois colonnes : dépôts et usage Claude à gauche, atelier au centre, panneau du dépôt à droite (inspirée de la maquette de Gemini, avec l'identité de Forge).
+- **Plan seul** : l'agent principal propose un plan sans rien exécuter ; un bouton « Lancer ce plan » le démarre, et ses tâches sont suivies.
+- **Plafond de coût** par demande : l'échange s'arrête si le coût estimé le dépasse. L'estimation s'affiche en direct et se cale sur les coûts réels.
+- **Changements** : diff en direct des fichiers modifiés, mis à jour quand un agent écrit.
+- **Retours en arrière** : avant chaque demande, une photo git du dossier ; « Revenir avant » remet tout le dossier en l'état, sans toucher aux commits ni aux branches.
+- **Simulateur de garde-fous** : tester une commande et voir si elle passe, est refusée ou demande ton accord.
+- **Agents propres à un dépôt**, en plus de l'équipe commune ; édition directe du fichier `.md` d'un agent.
+- **Cloner ou créer un dépôt** depuis l'app.
+- **Fil gardé** : la conversation de chaque dépôt survit au rechargement et au redémarrage ; le travail continue quand tu changes de dépôt.
+- Palette de commandes ⌘K, thème automatique / clair / sombre, lecture du CLAUDE.md du dépôt, indicateurs (coût, délégations, tâches, durée).
+
+### Corrections
+
+- Branche affichée correctement dans un dépôt sans commit.
+
 ## 0.2.0
 
 ### Nouveautés
