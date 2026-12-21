@@ -33,6 +33,15 @@ def test_etat_et_page(client):
     assert client.get("/static/forge.js").status_code == 200
 
 
+def test_etat_sans_dossier_de_depots(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("FORGE_RACINE", str(tmp_path / "absent"))
+    client.post("/api/agents", json={"nom": "doc", "description": "Écrit la doc.", "consignes": "Clair."})
+    r = client.get("/api/etat")
+    assert r.status_code == 200
+    assert r.json()["depots"] == [] and r.json()["racine_existe"] is False
+    assert [m["nom"] for m in r.json()["equipe"]] == ["doc"]
+
+
 def test_gestion_des_agents(client):
     agent = {"nom": "doc", "description": "Écrit la doc.", "consignes": "Clair.", "outils": ["Read"], "modele": "sonnet"}
     r = client.post("/api/agents", json=agent)

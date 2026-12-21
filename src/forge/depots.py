@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-RACINE_PAR_DEFAUT = Path.home() / "Documents" / "Perso"
+DOSSIER_FORGE = Path(__file__).resolve().parents[2]
 DOSSIERS_IGNORES = {"node_modules", ".venv", "venv", "build", "dist", "__pycache__"}
 
 
@@ -27,8 +27,19 @@ class Depot:
         return asdict(self)
 
 
+def racine_par_defaut(forge: Path = DOSSIER_FORGE) -> Path:
+    """Le dossier où Forge a été cloné : ses voisins sont les dépôts de l'utilisateur."""
+    git = forge / ".git"
+    if git.is_file():  # worktree : remonter au dépôt principal (<dépôt>/.git/worktrees/<nom>)
+        cible = Path(git.read_text(encoding="utf-8").removeprefix("gitdir:").strip())
+        if cible.parent.name == "worktrees":
+            return cible.parents[2].parent
+    return forge.parent if git.exists() else Path.home()
+
+
 def racine() -> Path:
-    return Path(os.environ.get("FORGE_RACINE", RACINE_PAR_DEFAUT)).expanduser()
+    choisie = os.environ.get("FORGE_RACINE", "").strip()
+    return Path(choisie).expanduser() if choisie else racine_par_defaut()
 
 
 def _git(chemin: Path, *args: str) -> str:
@@ -51,7 +62,7 @@ def lire_depot(chemin: Path, base: Path) -> Depot:
     journal = _git(chemin, "log", "-1", "--format=%ct%x1f%s")
     date, _, message = journal.partition("\x1f")
     return Depot(
-        id=str(chemin.relative_to(base)),
+        id=chemin.relative_to(base).as_posix(),  # des « / » aussi sous Windows
         nom=chemin.name,
         chemin=str(chemin),
         branche=branche_courante(chemin),
@@ -74,7 +85,7 @@ def trouver_depots(base: Path | None = None, profondeur: int = 2) -> list[Depot]
             return
         try:
             enfants = sorted(p for p in dossier.iterdir() if p.is_dir())
-        except PermissionError:
+        except OSError:  # dossier absent ou interdit : rien à lister
             return
         for enfant in enfants:
             if enfant.name.startswith(".") or enfant.name in DOSSIERS_IGNORES:

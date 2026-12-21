@@ -1,5 +1,14 @@
 # Journal des versions
 
+## À venir
+
+### Corrections
+
+- Sans réglage, Forge cherche les dépôts dans le dossier où il est cloné (au lieu de `~/Documents/Perso`), et l'affiche au lancement.
+- Si le port est déjà pris, un message l'explique au lieu d'ouvrir la page de l'ancien Forge.
+- L'équipe d'agents s'affiche même si le dossier des dépôts (`FORGE_RACINE`) n'existe pas ; la page dit alors quel dossier manque.
+- Windows : les dépôts rangés dans un sous-dossier ont un identifiant avec des « / », comme ailleurs.
+
 ## 0.4.0
 
 ### Nouveautés
