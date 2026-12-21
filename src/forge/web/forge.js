@@ -13,6 +13,7 @@ const etat = {
   plan: null,                // dernier plan affiché (élément)
   ongletDroit: "changements",
   vueCentre: "fil",
+  synchro: { donnees: null, chargement: false, action: null, message: null, demande: 0 },
   signatureEquipe: "",
 };
 const OUTILS_ECRITURE = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -489,6 +490,7 @@ function recevoir(ev) {
         .map(([nom, part]) => `${nom} ${dollars(part.cout_usd)}`).join(" · ");
       ligne("fin", ev.erreur ? "interrompu" : "tour fini",
         `${Math.round(ev.duree_ms / 1000)} s · ${dollars(ev.cout_usd)}${detail ? ` (${detail})` : ""}`);
+      if (!etat.rejeu && etat.vueCentre === "historique") chargerSynchro(false); // les agents ont pu commiter
       break;
     }
     case "repos":
@@ -695,7 +697,7 @@ function vueCentre(nom) {
     const vue = $("#vue-forge");
     vue.scrollLeft = (vue.scrollWidth - vue.clientWidth) / 2; // sur mobile : centré sur le foyer
   }
-  if (nom === "historique") chargerHistorique();
+  if (nom === "historique") { chargerSynchro(true); chargerHistorique(); }
   if (nom === "fil") defiler();
 }
 
@@ -724,6 +726,108 @@ async function ouvrirCommit(li, c) {
   } catch (err) {
     toast(err.message, true);
   }
+}
+
+// ——— Synchro GitHub (onglet Historique git) ———
+const pluriel = (n, mot) => `${mot}${n > 1 ? "s" : ""}`;
+function afficherSynchro() {
+  const s = etat.synchro, d = s.donnees;
+  const compteur = $("#synchro-compteur"), detail = $("#synchro-detail"), message = $("#synchro-message");
+  const pull = $("#synchro-pull"), push = $("#synchro-push"), rafraichir = $("#synchro-rafraichir");
+  const voyant = '<span class="voyant-synchro" aria-hidden="true"></span>';
+  const enLigne = !!(d && d.distant && d.branche && d.amont);
+  const aPousser = !!(d && d.distant && d.branche && (!d.amont || d.avance > 0));
+  const aTirer = enLigne && d.retard > 0;
+
+  if (!etat.courant) compteur.textContent = "Choisis un dépôt.";
+  else if (!d) compteur.innerHTML = s.chargement ? `${voyant}<span class="discret">Interrogation de GitHub…</span>` : '<span class="discret">–</span>';
+  else if (!d.distant) compteur.innerHTML = '<span class="discret">Pas de dépôt distant</span>';
+  else if (!d.branche) compteur.innerHTML = '<span class="discret">HEAD détachée : rien à synchroniser</span>';
+  else if (!d.amont) compteur.innerHTML = '<span class="sens a-faire">↑ Pas encore en ligne</span>';
+  else if (!d.avance && !d.retard) compteur.innerHTML = '<span class="sens a-jour">✓ À jour</span>';
+  else compteur.innerHTML = `<span class="sens${d.avance ? " a-faire" : " zero"}">↑ <b>${d.avance}</b> en avance</span><span class="sep" aria-hidden="true">·</span><span class="sens${d.retard ? " a-faire" : " zero"}">↓ <b>${d.retard}</b> en retard</span>`;
+
+  const morceaux = [];
+  if (d?.branche) morceaux.push(`⎇ ${echapper(d.branche)}${d.amont ? ` → ${echapper(d.amont)}` : ""}`);
+  if (s.chargement && d) morceaux.push(`${voyant}fetch en cours…`);
+  else if (d && d.distant && !d.fetch && d.erreur) morceaux.push(`<span title="${echapper(d.erreur)}">fetch échoué : compteurs locaux, peut-être en retard</span>`);
+  detail.innerHTML = morceaux.join(" · ");
+
+  if (s.message) {
+    message.hidden = false;
+    message.className = "synchro-message petit" + (s.message.ok ? " ok" : " erreur");
+    message.textContent = s.message.texte;
+  } else message.hidden = true;
+
+  const occupe = s.chargement || !!s.action || etat.travail;
+  const sansDistant = !d || !d.distant;
+  pull.hidden = push.hidden = !!d && !d.distant;
+  rafraichir.disabled = !etat.courant || s.chargement || !!s.action;
+  pull.disabled = occupe || sansDistant || !aTirer;
+  push.disabled = occupe || sansDistant || !aPousser;
+  pull.classList.toggle("a-faire", aTirer);
+  push.classList.toggle("a-faire", aPousser);
+  pull.innerHTML = s.action === "pull" ? `${voyant}Pull…` : "↓ Pull";
+  push.innerHTML = s.action === "push" ? `${voyant}Push…` : "↑ Push";
+  pull.setAttribute("aria-busy", String(s.action === "pull"));
+  push.setAttribute("aria-busy", String(s.action === "push"));
+  const attente = etat.travail ? "Attends que l'atelier ait fini." : "";
+  pull.title = attente || (aTirer ? `Récupérer ${d.retard} ${pluriel(d.retard, "commit")} de GitHub` : "Rien à récupérer");
+  push.title = attente || (!aPousser ? "Rien à envoyer" : d.amont ? `Envoyer ${d.avance} ${pluriel(d.avance, "commit")} sur GitHub` : "Publier la branche sur GitHub");
+  $("#synchro").classList.toggle("a-faire", aTirer || aPousser);
+}
+
+async function chargerSynchro(fetch = true) {
+  if (!etat.courant) { afficherSynchro(); return; }
+  const depot = etat.courant;
+  const s = etat.synchro;
+  const numero = ++s.demande;
+  s.chargement = fetch;
+  afficherSynchro();
+  try {
+    const d = await api("GET", `/api/synchro?depot=${encodeURIComponent(depot)}&fetch=${fetch ? 1 : 0}`);
+    if (depot !== etat.courant || numero !== s.demande) return;
+    s.donnees = d;
+  } catch (err) {
+    if (depot !== etat.courant || numero !== s.demande) return;
+    s.message = { ok: false, texte: err.message };
+  } finally {
+    if (depot === etat.courant && numero === s.demande) { s.chargement = false; afficherSynchro(); }
+  }
+}
+
+async function actionSynchro(sens) {
+  const s = etat.synchro, d = s.donnees;
+  if (!etat.courant || !d || s.action || etat.travail) return;
+  // Le serveur pousse vers la branche distante suivie : c'est elle qu'il faut protéger.
+  const visee = d.amont ? d.amont.slice(d.amont.indexOf("/") + 1) : d.branche;
+  if (sens === "push" && PROTEGEES.includes(visee)
+      && !confirm(`Envoyer ${d.avance} ${pluriel(d.avance, "commit")} directement sur ${visee} de GitHub, sans PR ?`)) return;
+  const depot = etat.courant;
+  s.action = sens;
+  s.message = null;
+  s.demande++; // une réponse de fetch en vol ne doit pas écraser l'état rendu par l'action
+  s.chargement = false;
+  afficherSynchro();
+  try {
+    const r = await api("POST", `/api/synchro/${sens}`, { depot });
+    if (depot !== etat.courant) return;
+    if (r.etat) s.donnees = r.etat;
+    s.message = { ok: !!r.ok, texte: r.message || (r.ok ? `${sens === "pull" ? "Pull" : "Push"} fait.` : "Échec.") };
+    if (r.ok) {
+      chargerHistorique();
+      if (sens === "pull") { rafraichirChangements(); rafraichirEtat().catch(() => {}); }
+    }
+  } catch (err) {
+    if (depot !== etat.courant) return;
+    s.message = { ok: false, texte: err.message };
+  } finally {
+    if (depot === etat.courant) { s.action = null; afficherSynchro(); }
+  }
+}
+
+function rafraichirGit() {
+  chargerSynchro(true).then(chargerHistorique);
 }
 
 // ——— Palette ⌘K ———
@@ -787,6 +891,7 @@ function debutTravail() {
   $("#envoyer").disabled = true;
   statut("l'atelier travaille…", true);
   marquer("principal", true);
+  afficherSynchro();
 }
 function finTravail() {
   etat.travail = false;
@@ -798,6 +903,7 @@ function finTravail() {
   $("#envoyer").disabled = !ouvert;
   statut(ouvert ? "prêt" : "déconnecté");
   afficherEquipe();
+  afficherSynchro();
 }
 
 async function choisir(id) {
@@ -818,7 +924,8 @@ async function choisir(id) {
   if (r && etat.courant === id) { etat.equipe = r.equipe; afficherEquipe(); }
   rafraichirChangements();
   if (etat.ongletDroit === "garde") simuler();
-  if (etat.vueCentre === "historique") chargerHistorique();
+  etat.synchro = { donnees: null, chargement: false, action: null, message: null, demande: 0 };
+  if (etat.vueCentre === "historique") { chargerSynchro(true); chargerHistorique(); } else afficherSynchro();
   connecter(id);
 }
 
@@ -896,6 +1003,9 @@ $("#sim-agent").addEventListener("change", simuler);
 $("#ouvrir-palette").addEventListener("click", ouvrirPalette);
 $$("#vues-onglets .onglet").forEach((b) => b.addEventListener("click", () => vueCentre(b.dataset.vueCentre)));
 $("#rafraichir-historique").addEventListener("click", chargerHistorique);
+$("#synchro-rafraichir").addEventListener("click", rafraichirGit);
+$("#synchro-pull").addEventListener("click", () => actionSynchro("pull"));
+$("#synchro-push").addEventListener("click", () => actionSynchro("push"));
 $("#historique-local").addEventListener("change", chargerHistorique);
 $("#palette-saisie").addEventListener("input", () => { paletteChoix = 0; afficherPalette(); });
 $("#palette-saisie").addEventListener("keydown", (e) => {

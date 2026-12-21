@@ -125,11 +125,13 @@ body.sans-droite #droite { display: none; }
 .jauge-pied { font-family: var(--mono); font-size: 11px; color: var(--discret); }
 
 /* ——— Centre ——— */
-#centre { display: grid; grid-template-rows: auto auto auto auto 1fr auto; min-height: 0; min-width: 0; height: 100vh; }
+#centre { display: grid; grid-template-rows: auto auto auto auto 1fr auto; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; height: 100vh; }
 #barre { display: flex; align-items: center; gap: 12px; padding: 14px 22px 8px; }
 .titre-projet { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .titre-projet h2 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.puce { padding: 2px 9px; border-radius: 99px; background: var(--creux); white-space: nowrap; }
+.titre-projet h2 { flex: none; max-width: 60%; }
+.puce { padding: 2px 9px; border-radius: 99px; background: var(--creux); white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.outils-barre { flex: none; }
 .puce.protegee { background: var(--braise-doux); color: var(--braise); }
 .outils-barre { display: flex; gap: 6px; align-items: center; }
 #indicateurs { display: flex; gap: 20px; padding: 0 22px 10px; color: var(--discret); flex-wrap: wrap; }
@@ -391,6 +393,33 @@ dialog legend { font-weight: 600; font-size: 13.5px; padding: 0 4px; }
 /* ——— Historique git ——— */
 #vue-historique { padding: 12px 22px 24px; }
 #vue-historique .entete-panneau { gap: 10px; }
+
+/* Synchro GitHub : la braise seulement pour ce qui demande une action. */
+.synchro {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--trait); border-radius: var(--rayon); background: var(--surface);
+}
+.synchro.a-faire { border-color: var(--braise); box-shadow: inset 3px 0 0 var(--braise); }
+.synchro-infos { flex: 1 1 220px; min-width: 0; }
+.synchro-compteur { font-size: 15px; font-weight: 600; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.synchro-compteur .sens b { font: 600 17px var(--mono); }
+.synchro-compteur .zero { color: var(--discret); font-weight: 400; }
+.synchro-compteur .a-faire { color: var(--braise); }
+.synchro-compteur .a-jour { color: var(--ok); }
+.synchro-compteur .sep { color: var(--trait-fort); }
+#synchro-detail { overflow-wrap: anywhere; }
+#synchro-detail:empty { display: none; }
+.synchro-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.synchro-actions .pilule { min-height: 32px; }
+.pilule.a-faire:not(:disabled) { border-color: var(--braise); color: var(--braise); background: var(--braise-doux); font-weight: 600; }
+.synchro-message { flex-basis: 100%; margin: 0; padding: 5px 9px; border-radius: 7px; }
+.synchro-message.ok { color: var(--ok); background: var(--ok-doux); }
+.synchro-message.erreur { color: var(--alerte); background: var(--alerte-doux); }
+.voyant-synchro {
+  display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; vertical-align: 0.1em;
+  background: var(--braise); animation: braise 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) { .voyant-synchro { animation: none; } }
 .interrupteur.petit { font-size: 12.5px; color: var(--discret); }
 #graphe { list-style: none; margin: 0; padding: 0; --largeur-voies: 40px; }
 .commit { border-radius: 8px; }
@@ -428,6 +457,8 @@ dialog legend { font-weight: 600; font-size: 13.5px; padding: 0 4px; }
 @media (max-width: 760px) {
   .onglets.vues { padding: 0 14px; overflow-x: auto; }
   #vue-historique { padding: 10px 10px 20px; }
+  .synchro-actions { width: 100%; }
+  .synchro-actions .pilule { flex: 1; justify-content: center; min-height: 40px; }
   .meta-commit { display: none; }
   #vue-forge { padding: 10px 8px; justify-content: flex-start; align-items: flex-start; overflow: auto; container-type: normal; }
   #scene { width: 740px; flex: none; }

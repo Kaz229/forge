@@ -87,6 +87,18 @@
       </section>
 
       <section id="vue-historique" class="vue" hidden aria-label="Historique git">
+        <section id="synchro" class="synchro" aria-label="Synchronisation avec GitHub">
+          <div class="synchro-infos">
+            <div id="synchro-compteur" class="synchro-compteur" aria-live="polite">–</div>
+            <div id="synchro-detail" class="mono discret petit"></div>
+          </div>
+          <div class="synchro-actions">
+            <button type="button" class="pilule" id="synchro-rafraichir" title="Interroger GitHub (git fetch)">↻ Rafraîchir</button>
+            <button type="button" class="pilule" id="synchro-pull" title="Récupérer les commits de GitHub" disabled>↓ Pull</button>
+            <button type="button" class="pilule" id="synchro-push" title="Envoyer les commits locaux sur GitHub" disabled>↑ Push</button>
+          </div>
+          <p id="synchro-message" class="synchro-message petit" role="status" hidden></p>
+        </section>
         <div class="entete-panneau">
           <span id="resume-historique" class="mono discret">–</span>
           <span class="espace"></span>
