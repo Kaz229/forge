@@ -32,6 +32,8 @@ Consignes de l'agent.
 - **Changements** (panneau de droite) : le diff des fichiers modifiés, en direct.
 - **Retours** : remet le dossier dans son état d'avant une demande (photo git prise avant chaque demande).
 - **Garde-fous** : tester une commande contre les règles.
+- **La forge** : l'équipe en pixel art, animée par ce que font vraiment les agents.
+- **Historique git** : le graphe des branches et le détail de chaque commit.
 - **⌘K** : aller à un dépôt, un agent ou une action.
 
 Les fils de discussion, les sessions Claude et l'usage sont gardés dans `data/` (ignoré par git).

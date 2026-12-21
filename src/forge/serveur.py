@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, equipe
 from .atelier import Atelier
-from .depots import branche_courante, changements, lire_claude_md, nouveau_depot, racine, trouver_depots
+from .depots import branche_courante, changements, detail_commit, historique_git, lire_claude_md, nouveau_depot, racine, trouver_depots
 from .garde import verifier_commande
 from .historique import Journal, Sessions, dossier_donnees
 
@@ -131,6 +131,19 @@ async def creer_depot(donnees: dict) -> dict:
 @app.get("/api/changements")
 def voir_changements(depot: str) -> dict:
     return changements(_chemin(depot))
+
+
+@app.get("/api/historique")
+def voir_historique(depot: str, nombre: int = 150, tout: bool = True) -> dict:
+    return historique_git(_chemin(depot), max(10, min(nombre, 600)), tout)
+
+
+@app.get("/api/commit")
+def voir_commit(depot: str, empreinte: str) -> dict:
+    try:
+        return detail_commit(_chemin(depot), empreinte)
+    except ValueError as e:
+        raise HTTPException(404, str(e)) from e
 
 
 @app.get("/api/claude-md")

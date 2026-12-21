@@ -217,3 +217,108 @@ def nouveau_depot(nom: str, url: str = "", base: Path | None = None) -> Path:
         cible.mkdir(parents=True)
         subprocess.run(["git", "init", "-q", "-b", "main", str(cible)], check=True, timeout=30)
     return cible
+
+
+# ——— Historique git en graphe (voies façon client git) ———
+SEPARATEUR = "\x1f"
+
+
+def _refs(decorations: str) -> list[dict[str, str]]:
+    """« HEAD -> main, origin/main, tag: v1 » → étiquettes typées."""
+    refs = []
+    for brut in (d.strip() for d in decorations.split(",") if d.strip()):
+        if brut.startswith("HEAD -> "):
+            refs.append({"nom": brut[8:], "genre": "tete"})
+        elif brut == "HEAD":
+            refs.append({"nom": "HEAD", "genre": "detachee"})
+        elif brut.startswith("tag: "):
+            refs.append({"nom": brut[5:], "genre": "etiquette"})
+        elif brut.startswith("refs/forge/"):
+            continue  # nos points de retour : sans intérêt ici
+        elif "/" in brut and brut.split("/", 1)[0] in ("origin", "upstream"):
+            if not brut.endswith("/HEAD"):
+                refs.append({"nom": brut, "genre": "distante"})
+        else:
+            refs.append({"nom": brut, "genre": "locale"})
+    return refs
+
+
+def calculer_voies(commits: list[dict]) -> None:
+    """Ajoute à chaque commit (du plus récent au plus ancien) sa colonne et les traits de sa ligne.
+
+    - `voie` : colonne du point ;
+    - `haut` : traits [colonne en haut de la ligne, colonne au milieu] (un trait qui finit sur le point
+      arrive au milieu dans la colonne du point) ;
+    - `bas` : traits [colonne au milieu, colonne en bas de la ligne] (les parents partent du point).
+    """
+    voies: list[str | None] = []  # hash attendu dans chaque colonne
+    for c in commits:
+        avant = list(voies)
+        if c["hash"] in voies:
+            colonne = voies.index(c["hash"])
+        else:
+            colonne = voies.index(None) if None in voies else len(voies)
+            if colonne == len(voies):
+                voies.append(None)
+        haut = [[i, colonne if h == c["hash"] else i] for i, h in enumerate(avant) if h is not None]
+        for i, h in enumerate(voies):
+            if h == c["hash"]:
+                voies[i] = None
+        sorties = []
+        for n, parent in enumerate(c["parents"]):
+            if n == 0 and voies[colonne] is None and parent not in voies:
+                voies[colonne] = parent
+                sorties.append(colonne)
+            elif parent in voies:
+                sorties.append(voies.index(parent))
+            else:
+                libre = voies.index(None) if None in voies else len(voies)
+                if libre == len(voies):
+                    voies.append(None)
+                voies[libre] = parent
+                sorties.append(libre)
+        while voies and voies[-1] is None:
+            voies.pop()
+        bas = [[colonne, s] for s in sorties]
+        bas += [[i, i] for i, h in enumerate(voies) if h is not None and i not in sorties]
+        c.update(voie=colonne, haut=haut, bas=bas)
+
+
+def historique_git(chemin: Path, nombre: int = 150, tout: bool = True) -> dict:
+    """Les derniers commits de toutes les branches (ou des branches locales), avec leurs voies."""
+    format_ = SEPARATEUR.join(["%H", "%h", "%P", "%an", "%ct", "%D", "%s"])
+    portee = ["--exclude=refs/forge/*", "--all"] if tout else ["--branches", "--tags"]
+    sortie = _git(chemin, "log", *portee, "--topo-order", f"-n{nombre}", "--decorate=short", f"--format={format_}")
+    commits = []
+    for ligne in sortie.splitlines():
+        champs = ligne.split(SEPARATEUR)
+        if len(champs) < 7:
+            continue
+        h, court, parents, auteur, date, deco, sujet = champs[:7]
+        commits.append({
+            "hash": h, "court": court, "parents": parents.split(), "auteur": auteur,
+            "date": int(date) if date.isdigit() else 0, "refs": _refs(deco), "sujet": sujet,
+        })
+    connus = {c["hash"] for c in commits}
+    for c in commits:  # les parents hors de la fenêtre ne tirent pas de trait vers le bas
+        c["parents"] = [p for p in c["parents"] if p in connus] or ([] if not c["parents"] else c["parents"][:1])
+    calculer_voies(commits)
+    return {"branche": branche_courante(chemin), "commits": commits, "complet": len(commits) < nombre}
+
+
+HASH = re.compile(r"^[0-9a-f]{7,40}$")
+
+
+def detail_commit(chemin: Path, empreinte: str) -> dict:
+    if not HASH.match(empreinte):
+        raise ValueError("Commit inconnu.")
+    message = _git(chemin, "show", "-s", "--format=%B", empreinte)
+    if not message and not _git(chemin, "cat-file", "-t", empreinte):
+        raise ValueError("Commit inconnu.")
+    fichiers = []
+    for ligne in _git(chemin, "show", "--numstat", "--format=", "--no-renames", empreinte).splitlines():
+        ajouts, suppressions, fichier = (ligne.split("\t", 2) + ["", "", ""])[:3]
+        if fichier:
+            fichiers.append({"chemin": fichier, "ajouts": int(ajouts) if ajouts.isdigit() else 0,
+                             "suppressions": int(suppressions) if suppressions.isdigit() else 0})
+    return {"message": message.strip(), "fichiers": fichiers}

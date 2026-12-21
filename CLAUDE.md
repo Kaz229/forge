@@ -12,6 +12,8 @@ App web locale : choisir un dépôt git, discuter avec un agent principal (Claud
 - `garde.py` : décision sur chaque commande Bash (passe, refus, ou accord de l'utilisateur), appliquée par un hook `PreToolUse` qui connaît l'agent.
 - `serveur.py` : FastAPI ; une `Salle` par dépôt (atelier + journal + pages connectées), le travail continue sans page. API : `/api/etat`, `/api/agents`, `/api/changements`, `/api/claude-md`, `/api/garde`, `/api/depots`, WebSocket `/ws?depot=…` (envoie d'abord `historique`). Page dans `web/` (trois colonnes).
 - Mode plan seul : préfixe de consigne + hook `PreToolUse` qui refuse écriture et délégation. Plafond : coût estimé (jetons × prix, calé sur les coûts réels) comparé au plafond, puis `interrupt`.
+- `depots.historique_git` / `calculer_voies` : log `--topo-order` et colonnes du graphe (traits `haut` et `bas` par ligne) ; rendu SVG dans `web/forge-git.js`.
+- `web/forge-scene.js` : la forge en pixel art, dessinée dans le code sur une toile 384 × 216 (aucune image) ; postes connus dans `POSTES`, les autres agents prennent un banc libre. Elle reçoit les mêmes événements que le fil (`Scene.evenement`).
 - Les agents tournent en arrière-plan : leur fin vient des messages de tâche du SDK, pas du résultat de l'outil Agent.
 - Tout tourne en local sur `127.0.0.1:8680` (entrée `forge` dans `launch.json`).
 

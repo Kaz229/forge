@@ -5,7 +5,7 @@ from forge.equipe import charger_equipe, enregistrer, lire_membre, supprimer, va
 
 def test_equipe_livree_avec_forge():
     noms = [m.nom for m in charger_equipe()]
-    assert noms == ["codeur", "explorateur", "git", "relecteur", "testeur"]
+    assert noms == ["codeur", "design", "explorateur", "git", "relecteur", "testeur"]
 
 
 def test_lit_un_agent(tmp_path):
