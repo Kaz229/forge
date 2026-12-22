@@ -25,20 +25,6 @@ const fmt = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFr
 const dollars = (n) => `${fmt.format(n || 0)} $`;
 const plusTard = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
-function markdown(texte) {
-  const blocs = echapper(texte).split(/```(?:[\w-]*)\n?([\s\S]*?)```/g);
-  return blocs.map((morceau, i) => {
-    if (i % 2) return `<pre><code>${morceau}</code></pre>`;
-    return morceau.split(/\n{2,}/).filter((p) => p.trim()).map((p) => {
-      const lignes = p.split("\n");
-      const enLigne = (l) => l.replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-      if (lignes.every((l) => /^\s*[-*] /.test(l))) return `<ul>${lignes.map((l) => `<li>${enLigne(l.replace(/^\s*[-*] /, ""))}</li>`).join("")}</ul>`;
-      if (lignes.every((l) => /^\s*\d+[.)] /.test(l))) return `<ol>${lignes.map((l) => `<li>${enLigne(l.replace(/^\s*\d+[.)] /, ""))}</li>`).join("")}</ol>`;
-      return `<p>${lignes.map(enLigne).join("<br>")}</p>`;
-    }).join("");
-  }).join("");
-}
-
 function ilYa(secondes) {
   if (!secondes) return "aucun commit";
   const d = Date.now() / 1000 - secondes;
@@ -363,13 +349,28 @@ function ligne(classe, etiquette, detail) {
   return ajouter(el);
 }
 
+// Filet : si le moteur markdown lève une exception, le texte s'affiche échappé, en brut,
+// plutôt que de casser `recevoir` (et tout le rejeu de l'historique).
+function markdownSur(texte) {
+  try { return Markdown.rendre(texte); } catch (e) {
+    console.error("rendu markdown", e);
+    return `<p>${echapper(texte).replace(/\n/g, "<br>")}</p>`;
+  }
+}
+function markdownEnLigneSur(texte) {
+  try { return Markdown.enLigne(texte); } catch (e) {
+    console.error("rendu markdown", e);
+    return echapper(texte);
+  }
+}
+
 function afficherPlan(ev) {
   $$(".plan .lancer").forEach((b) => b.remove()); // un seul plan en attente à la fois
   const el = document.createElement("div");
   el.className = "carte plan";
   el.innerHTML = `<h4>${ev.propose ? "Plan proposé" : "Plan"} · ${ev.taches.length} tâche${ev.taches.length > 1 ? "s" : ""}</h4>
     <ol>${ev.taches.map((t) => `<li data-id="${t.id}" data-etat="${t.etat}"><span class="etat"></span>
-      <span class="qui-tache">${echapper(t.agent)}</span><span class="quoi">${echapper(t.tache)}</span></li>`).join("")}</ol>`;
+      <span class="qui-tache">${echapper(t.agent)}</span><span class="quoi">${markdownEnLigneSur(t.tache)}</span></li>`).join("")}</ol>`;
   if (ev.propose) {
     const zone = document.createElement("div");
     zone.className = "lancer";
@@ -423,7 +424,7 @@ function recevoir(ev) {
       afficherPoints();
       break;
     case "texte":
-      bulle(`agent ${ev.agent === "principal" ? "principal" : ""}`, ev.agent, markdown(ev.texte));
+      bulle(`agent ${ev.agent === "principal" ? "principal" : ""}`, ev.agent, `<div class="md">${markdownSur(ev.texte)}</div>`);
       break;
     case "outil":
       ligne("outil", ev.agent === "principal" ? ev.outil : `${ev.agent} › ${ev.outil}`, ev.detail);
