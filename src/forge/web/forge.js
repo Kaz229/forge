@@ -954,7 +954,10 @@ function connecter(id) {
 function envoyerTexte(texte, planSeul) {
   if (!texte || !etat.ws || etat.ws.readyState !== WebSocket.OPEN || etat.travail) return false;
   const plafond = $("#plafond").value;
-  etat.ws.send(JSON.stringify({ type: "message", texte, plan_seul: planSeul, plafond: plafond ? Number(plafond) : null }));
+  etat.ws.send(JSON.stringify({
+    type: "message", texte, plan_seul: planSeul, plafond: plafond ? Number(plafond) : null,
+    modele: $("#modele").value, effort: $("#effort").value,
+  }));
   $("#estimation").hidden = true;
   return true;
 }
@@ -979,6 +982,12 @@ async function rafraichirEtat() {
 // ——— Branchements ———
 $("#filtre").addEventListener("input", afficherDepots);
 $("#saisie").addEventListener("submit", envoyer);
+for (const id of ["modele", "effort"]) {
+  const choix = $(`#${id}`);
+  const garde = localStorage.getItem(`forge-${id}`);
+  if (garde && [...choix.options].some((o) => o.value === garde)) choix.value = garde;
+  choix.addEventListener("change", () => localStorage.setItem(`forge-${id}`, choix.value));
+}
 $("#texte").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) envoyer(e); });
 $("#stop").addEventListener("click", () => etat.ws?.send(JSON.stringify({ type: "stop" })));
 $("#nouvelle").addEventListener("click", () => {

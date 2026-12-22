@@ -55,3 +55,46 @@ def test_mode_plan_seul_bloque_ecriture_et_delegation():
     atelier.plan_seul = True
     assert [decision(o) for o in ("Edit", "Write", "Agent", "Task")] == ["deny"] * 4
     assert decision("Read") is None and decision("mcp__forge__planifier") is None
+
+
+def test_reglages_d_economie_par_defaut():
+    from forge.atelier import EFFORT_DEFAUT, MODELE_DEFAUT
+
+    o = Atelier(Path("."), []).options()
+    assert (o.model, o.effort) == (MODELE_DEFAUT, EFFORT_DEFAUT) == ("sonnet", "medium")
+    assert o.setting_sources == ["user", "project"]
+    assert "Agent" in o.tools and "Bash" in o.tools and "TodoWrite" not in o.tools
+    assert o.strict_mcp_config is True and list(o.mcp_servers) == ["forge"]
+    assert isinstance(o.system_prompt, str) and "ne délègue que si ça vaut le coup" in o.system_prompt
+
+
+def test_regler_modele_et_effort():
+    class Faux:
+        def __init__(self):
+            self.modeles = []
+
+        async def set_model(self, m):
+            self.modeles.append(m)
+
+    async def scenario():
+        a = Atelier(Path("."), [])
+        a.client = Faux()
+        await a.regler("opus", None)
+        assert (a.modele, a.client.modeles, a.perime) == ("opus", ["opus"], False)
+        await a.regler("opus", None)  # inchangé : rien à refaire
+        assert a.client.modeles == ["opus"]
+        await a.regler("gpt-4", "énorme")  # inconnus : ignorés
+        assert (a.modele, a.effort, a.perime) == ("opus", "medium", False)
+        await a.regler("haiku", "low")  # l'effort change : la session repart, le modèle suivra la nouvelle connexion
+        assert (a.modele, a.effort, a.perime, a.client.modeles) == ("haiku", "low", True, ["opus"])
+        assert a.options().model == "haiku" and a.options().effort == "low"
+
+    asyncio.run(scenario())
+
+
+def test_equipe_livree_economique():
+    from forge.equipe import charger_equipe
+
+    modeles = {m.nom: m.modele for m in charger_equipe()}
+    assert modeles == {"codeur": "sonnet", "design": "sonnet", "explorateur": "haiku",
+                       "git": "haiku", "relecteur": "haiku", "testeur": "haiku"}

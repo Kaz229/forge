@@ -29,6 +29,7 @@ Consignes de l'agent.
 
 - **Plan seul** : l'agent principal propose un plan, tu le lances d'un clic.
 - **Plafond** : coupe une demande si son coût estimé dépasse le montant choisi.
+- **Modèle** et **Effort** : Sonnet et « normal » par défaut ; Opus ou « élevé » pour une grosse demande, Haiku ou « bas » pour une question. Le modèle de chaque autre agent se règle dans sa fiche.
 - **Changements** (panneau de droite) : le diff des fichiers modifiés, en direct.
 - **Retours** : remet le dossier dans son état d'avant une demande (photo git prise avant chaque demande).
 - **Garde-fous** : tester une commande contre les règles.
