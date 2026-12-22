@@ -125,6 +125,22 @@
             <option value="5">5 $</option>
           </select>
         </label>
+        <label class="plafond" title="Modèle de l'agent principal. Sonnet suffit presque toujours ; Opus coûte deux fois plus">
+          <span>Modèle</span>
+          <select id="modele" class="mono">
+            <option value="sonnet">Sonnet</option>
+            <option value="opus">Opus</option>
+            <option value="haiku">Haiku</option>
+          </select>
+        </label>
+        <label class="plafond" title="Effort de réflexion : plus bas = moins cher et plus rapide">
+          <span>Effort</span>
+          <select id="effort" class="mono">
+            <option value="low">bas</option>
+            <option value="medium" selected>normal</option>
+            <option value="high">élevé</option>
+          </select>
+        </label>
         <span id="statut" class="mono discret">hors ligne</span>
         <span class="espace"></span>
         <span id="estimation" class="mono discret" hidden></span>

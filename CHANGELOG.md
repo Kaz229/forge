@@ -1,5 +1,19 @@
 # Journal des versions
 
+## 0.4.1
+
+### Nouveautés
+
+- **Moins d'usage Claude** : un échange minimal passe d'environ 32 000 à 13 500 jetons de contexte par tour, et un petit agent coûte quelques centimes au lieu de 0,10 à 0,20 $.
+  - Un modèle par agent : l'explorateur, le relecteur, le testeur et l'agent git sur Haiku ; le codeur et le design sur Sonnet.
+  - L'agent principal tourne sur Sonnet par défaut. Deux sélecteurs à côté du plafond : **Modèle** (Sonnet, Opus, Haiku) et **Effort** (bas, normal, élevé), retenus par la page.
+  - Il répond seul aux demandes courtes, sans plan ni agent : chaque agent lancé repart d'un contexte vide.
+  - Seuls les outils utiles aux agents sont chargés, et les connecteurs personnels (Slack, Gmail, Notion…) ne le sont plus : ils alourdissaient chaque tour et n'ont rien à faire dans un atelier de code.
+
+### Corrections
+
+- Les agents ne peuvent plus appeler les connecteurs personnels de l'utilisateur.
+
 ## 0.4.0
 
 ### Nouveautés

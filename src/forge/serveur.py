@@ -70,10 +70,12 @@ class Salle:
             except Exception:  # page fermée : on continue sans elle
                 self.pages.discard(page)
 
-    def lancer(self, texte: str, plan_seul: bool, plafond: float | None) -> None:
+    def lancer(
+        self, texte: str, plan_seul: bool, plafond: float | None, modele: str | None = None, effort: str | None = None,
+    ) -> None:
         async def travailler() -> None:
             try:
-                await self.atelier.envoyer(texte, plan_seul=plan_seul, plafond=plafond)
+                await self.atelier.envoyer(texte, plan_seul=plan_seul, plafond=plafond, modele=modele, effort=effort)
             except Exception as erreur:  # on remonte tout à la page plutôt que de couper
                 await self.diffuser({"type": "erreur", "message": str(erreur)})
             finally:
@@ -261,7 +263,10 @@ async def discussion(ws: WebSocket, depot: str) -> None:
                 texte = str(demande["texte"])
                 plafond = demande.get("plafond")
                 await salle.diffuser({"type": "demande", "texte": texte, "plan_seul": bool(demande.get("plan_seul"))})
-                salle.lancer(texte, bool(demande.get("plan_seul")), float(plafond) if plafond else None)
+                salle.lancer(
+                    texte, bool(demande.get("plan_seul")), float(plafond) if plafond else None,
+                    modele=demande.get("modele"), effort=demande.get("effort"),
+                )
             elif genre == "accord":
                 atelier.repondre_accord(str(demande.get("id")), bool(demande.get("ok")))
             elif genre == "stop":

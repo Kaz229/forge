@@ -30,7 +30,7 @@ from claude_agent_sdk import (
 )
 
 from .depots import branche_courante, racine
-from .equipe import Membre
+from .equipe import OUTILS_CONNUS, Membre
 from .garde import verifier_commande
 from .points import creer_point, oublier_points, revenir
 
@@ -40,6 +40,12 @@ OUTIL_PLAN = "mcp__forge__planifier"
 OUTILS_MASQUES = {OUTIL_PLAN, "ToolSearch"}  # mécanique interne, sans intérêt dans le fil
 DELAI_ACCORD_S = 15 * 60
 OUTILS_QUI_MODIFIENT = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+# Seuls les outils que les agents peuvent utiliser : chaque outil inutile alourdit chaque échange (~1 000 jetons).
+OUTILS_SESSION = [*OUTILS_CONNUS, "Agent"]
+MODELES_PRINCIPAL = ("haiku", "sonnet", "opus")
+MODELE_DEFAUT = "sonnet"  # Opus coûte deux fois plus : on le choisit pour les grosses demandes
+EFFORTS = ("low", "medium", "high")
+EFFORT_DEFAUT = "medium"
 
 PREFIXE_PLAN = """\
 [Mode plan seul] N'exécute rien. Lis le code seulement si c'est nécessaire pour planifier, \
@@ -54,13 +60,14 @@ Emettre = Callable[[dict[str, Any]], Awaitable[None]]
 
 CONSIGNES_PRINCIPAL = """\
 Tu es l'agent principal de Forge, l'atelier où l'utilisateur travaille sur ses dépôts git.
-Tu comprends la demande, puis tu confies le travail aux agents de l'équipe (outil Agent, \
-paramètre subagent_type). Tu fais toi-même seulement ce qui est très court.
-Équipe :
+Chaque agent lancé repart d'un contexte vide et coûte cher : ne délègue que si ça vaut le coup.
+Équipe (outil Agent, paramètre subagent_type) :
 {equipe}
 
 Découpage
-- Demande simple, un seul agent concerné : délègue directement, sans plan.
+- Demande courte (question, lecture d'un fichier, petite retouche, commande simple) : fais-la toi-même, \
+sans plan ni agent.
+- Demande plus grosse dont un seul agent est responsable : délègue directement, sans plan.
 - Demande en plusieurs parties : appelle d'abord l'outil planifier avec la liste des tâches \
 et l'agent de chacune, puis délègue chaque tâche. Lance dans le même message (en parallèle) \
 les tâches indépendantes ; attends le résultat d'une tâche avant de lancer celles qui en dépendent.
@@ -283,6 +290,8 @@ class Atelier:
         self._numeros = itertools.count(1)
         self.perime = False  # l'équipe a changé : la session repartira au prochain message
         self.plan_seul = False
+        self.modele = MODELE_DEFAUT
+        self.effort = EFFORT_DEFAUT
         self.plan_propose: list[dict[str, Any]] | None = None  # plan en attente du feu vert
         self.calibrage = 1.0  # coût réel / coût estimé, appris au fil des échanges
 
@@ -374,11 +383,11 @@ class Atelier:
         equipe = "\n".join(f"- {m.nom} : {m.description}" for m in self.equipe) or "- (aucun agent)"
         return ClaudeAgentOptions(
             cwd=str(self.chemin),
-            system_prompt={
-                "type": "preset",
-                "preset": "claude_code",
-                "append": CONSIGNES_PRINCIPAL.format(equipe=equipe, racine=racine()),
-            },
+            system_prompt=CONSIGNES_PRINCIPAL.format(equipe=equipe, racine=racine()),
+            model=self.modele,
+            effort=self.effort,
+            tools=OUTILS_SESSION,
+            strict_mcp_config=True,  # pas de connecteurs personnels (Slack, Gmail…) : lourds, et sans rapport avec le code
             agents={m.nom: m.definition() for m in self.equipe},
             mcp_servers={"forge": self._serveur_forge()},
             permission_mode="acceptEdits",
@@ -387,7 +396,8 @@ class Atelier:
                 HookMatcher(matcher=None, hooks=[self._garde_plan]),
                 HookMatcher(matcher="Bash", hooks=[self._garde_bash], timeout=DELAI_ACCORD_S + 60),
             ]},
-            setting_sources=["user", "project", "local"],
+            # Les réglages du dépôt, et ceux de l'utilisateur (leurs hooks de sécurité s'appliquent aux agents).
+            setting_sources=["user", "project"],
             forward_subagent_text=True,
             wait_for_background_agents=True,
             resume=self.session_id,
@@ -403,9 +413,23 @@ class Atelier:
             await self.client.connect()
         return self.client
 
-    async def envoyer(self, texte: str, plan_seul: bool = False, plafond: float | None = None) -> None:
+    async def regler(self, modele: str | None, effort: str | None) -> None:
+        """Modèle et effort de l'agent principal pour cet échange (valeurs inconnues : ignorées)."""
+        if effort in EFFORTS and effort != self.effort:
+            self.effort = effort
+            self.perime = True  # l'effort se fixe à la connexion : la session repart, conversation gardée
+        if modele in MODELES_PRINCIPAL and modele != self.modele:
+            self.modele = modele
+            if self.client is not None and not self.perime:
+                await self.client.set_model(modele)
+
+    async def envoyer(
+        self, texte: str, plan_seul: bool = False, plafond: float | None = None,
+        modele: str | None = None, effort: str | None = None,
+    ) -> None:
         """Un échange complet. `plafond` (en dollars, estimé) coupe l'échange s'il est dépassé."""
         async with self.verrou:
+            await self.regler(modele, effort)
             try:
                 point = await asyncio.to_thread(creer_point, self.chemin, texte)
                 await self.emettre({"type": "point", "id": point, "texte": texte[:160]})
