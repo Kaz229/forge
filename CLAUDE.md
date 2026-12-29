@@ -6,6 +6,7 @@ App web locale : choisir un dépôt git, discuter avec un agent principal (Claud
 
 - `depots.py` : repère les dépôts git sous `FORGE_RACINE`, lit leurs changements (diff) et leur CLAUDE.md, clone ou crée un dépôt.
 - `equipe.py` : agents communs (`agents/*.md`) et propres à un dépôt (`agents/projets/<dépôt>/*.md`).
+- Règles de design : `agents/regles/design.md`, ajoutées à la suite des consignes de chaque agent et du principal (`equipe.bloc_regles`). Les garder courtes : chaque agent lancé les paie. La charte d'un dépôt est son `DESIGN.md`, lu par les agents eux-mêmes. API : `/api/design`.
 - `points.py` : photo git du dossier avant chaque demande (index jetable, ref `refs/forge/points/<id>`) et retour à cette photo. Le rembobinage du SDK ne couvre pas les sous-agents : ne pas y revenir.
 - `historique.py` : journal des événements par dépôt et sessions Claude, dans `data/` (`FORGE_DONNEES`).
 - `atelier.py` : une session `ClaudeSDKClient` par dépôt (reprise avec `resume` quand l'équipe change) ; outil maison `planifier` ; `Traducteur` change les messages du SDK en événements (texte, outil, plan, tache, delegation, retour, accord, refus, usage, fin, repos) et répartit le coût par agent.

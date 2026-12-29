@@ -1,5 +1,12 @@
 # Journal des versions
 
+## 0.9.0
+
+### Nouveautés
+
+- **Règles de design communes** : l'agent principal et tous les agents suivent les mêmes, dans tous les dépôts (identité, lecture, clair et sombre, mobile, accessibilité, mouvement, ce qu'il faut refuser). Elles se modifient dans l'onglet Équipe.
+- **Charte par dépôt** : le fichier `DESIGN.md` du projet passe avant les règles communes. On l'écrit dans l'app, ou on la demande à l'agent design.
+
 ## 0.8.0
 
 ### Nouveautés

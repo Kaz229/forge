@@ -857,6 +857,46 @@ async function simuler() {
 }
 const simulerBientot = plusTard(simuler, 180);
 
+// ——— Règles de design : communes à tous, ou charte du dépôt (DESIGN.md) ———
+const DEMANDE_CHARTE = "Confie à l'agent design l'écriture de DESIGN.md pour ce dépôt, à partir de l'interface qui existe déjà : identité, couleurs, typographie, espacements, composants, à éviter. Court, sans toucher au code. Montre-moi l'essentiel pour que je valide.";
+let porteeDesign = "communes";
+async function ouvrirDesign(portee) {
+  if (portee === "projet" && !etat.courant) return toast("Ouvre un dépôt d'abord.", true);
+  try {
+    const r = await api("GET", `/api/design${etat.courant ? `?depot=${encodeURIComponent(etat.courant)}` : ""}`);
+    porteeDesign = portee;
+    const projet = portee === "projet";
+    $("#titre-design").textContent = projet ? `Charte de ${etat.courant}` : "Règles de design communes";
+    $("#aide-design").textContent = !projet ? "Tous les agents les reçoivent, dans tous les dépôts, dès leur prochaine demande."
+      : r.projet === null ? "Ce dépôt n'a pas de charte : les agents suivent les règles communes et le style en place. Écris-la ici, ou demande-la à l'agent design."
+      : "Le fichier DESIGN.md du dépôt. Il passe avant les règles communes, et se commite avec le projet.";
+    $("#texte-design").value = (projet ? r.projet : r.communes) ?? "";
+    $("#demander-charte").hidden = !projet || r.projet !== null;
+    $("#erreur-design").hidden = true;
+    fermerTiroirs();
+    $("#dialogue-design").showModal();
+  } catch (err) { toast(err.message, true); }
+}
+async function enregistrerDesign(e) {
+  e.preventDefault();
+  try {
+    await api("PUT", "/api/design", { portee: porteeDesign, depot: etat.courant, texte: $("#texte-design").value });
+    $("#dialogue-design").close();
+    toast(porteeDesign === "projet" ? "DESIGN.md enregistré" : "Règles communes enregistrées");
+    if (porteeDesign === "projet") rafraichirChangements();
+  } catch (err) {
+    $("#erreur-design").textContent = err.message;
+    $("#erreur-design").hidden = false;
+  }
+}
+// On prépare la demande dans la saisie : c'est toi qui l'envoies.
+function demanderCharte() {
+  $("#dialogue-design").close();
+  vueCentre("fil");
+  $("#texte").value = DEMANDE_CHARTE;
+  $("#texte").focus();
+}
+
 // ——— CLAUDE.md ———
 async function voirClaude() {
   if (!etat.courant) return;
@@ -1073,6 +1113,8 @@ function elementsPalette() {
     { genre: "action", nom: "Voir les changements", faire: () => montrerDroite("changements"), si: () => etat.courant },
     { genre: "action", nom: "Revenir en arrière", faire: () => montrerDroite("retours"), si: () => etat.courant },
     { genre: "action", nom: "Tester une commande (garde-fous)", faire: () => montrerDroite("garde") },
+    { genre: "action", nom: "Règles de design communes", faire: () => ouvrirDesign("communes") },
+    { genre: "action", nom: "Charte de design du dépôt", detail: "DESIGN.md", faire: () => ouvrirDesign("projet"), si: () => etat.courant },
     { genre: "action", nom: "Lire le CLAUDE.md", faire: voirClaude, si: () => etat.courant },
     { genre: "action", nom: "Basculer « Plan seul »", faire: () => $("#plan-seul").click() },
     { genre: "action", nom: "Paramètres", detail: "⌘,", faire: () => ouvrirParametres() },
@@ -1246,6 +1288,10 @@ const basculerReglages = (ouvert) => {
 $("#ouvrir-reglages").addEventListener("click", () => basculerReglages(!$("#reglages").classList.contains("ouvert")));
 for (const id of ["plan-seul", "plafond", "modele", "effort"]) $(`#${id}`).addEventListener("change", majPointReglages);
 $("#voir-claude").addEventListener("click", voirClaude);
+$("#regles-communes").addEventListener("click", () => ouvrirDesign("communes"));
+$("#charte-projet").addEventListener("click", () => ouvrirDesign("projet"));
+$("#form-design").addEventListener("submit", enregistrerDesign);
+$("#demander-charte").addEventListener("click", demanderCharte);
 $("#voir-changements").addEventListener("click", basculerDroite);
 $("#rafraichir-changements").addEventListener("click", rafraichirChangements);
 $$("#droite .onglet").forEach((b) => b.addEventListener("click", () => choisirOnglet(b.dataset.onglet)));

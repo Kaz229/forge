@@ -400,6 +400,12 @@ body.chargement #nom-depot .texte-nom { display: none; }
 .agent-equipe .taches { grid-column: 3; color: var(--discret); font-size: var(--t-petit); text-align: right; }
 .agent-equipe.actif .fait { color: var(--braise-texte); }
 
+#p-equipe h3 { font-size: var(--t-corps); margin: var(--e5) 0 var(--e1); }
+#p-equipe .aide { margin-bottom: var(--e3); }
+.deux-boutons { display: flex; flex-wrap: wrap; gap: var(--e2); }
+#dialogue-design { width: min(760px, calc(100vw - 24px)); }
+#texte-design { max-height: 58vh; }
+#dialogue-design .actions-form { flex-wrap: wrap; }
 #liste-points { list-style: none; margin: 0; padding: 0; }
 #liste-points li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--e3); align-items: center; padding: 10px 0; border-top: 1px solid var(--trait); }
 #liste-points .texte-point { font-size: var(--t-ui); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

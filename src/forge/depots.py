@@ -185,6 +185,20 @@ def changements(chemin: Path) -> dict:
     }
 
 
+def lire_charte(chemin: Path) -> str | None:
+    fichier = chemin / "DESIGN.md"
+    return fichier.read_text(encoding="utf-8", errors="replace") if fichier.is_file() else None
+
+
+def ecrire_charte(chemin: Path, texte: str) -> None:
+    fichier = chemin / "DESIGN.md"
+    if fichier.is_symlink():
+        raise ValueError("DESIGN.md est un lien vers un autre fichier : modifie-le directement.")
+    if not texte.strip():
+        raise ValueError("La charte est vide. Pour t'en passer, supprime DESIGN.md du dépôt.")
+    fichier.write_text(texte.rstrip() + "\n", encoding="utf-8")
+
+
 def lire_claude_md(chemin: Path) -> str | None:
     for nom in ("CLAUDE.md", ".claude/CLAUDE.md"):
         fichier = chemin / nom
