@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,7 @@ class Salle:
         self.pages: set[WebSocket] = set()
         self.atelier = Atelier(chemin, equipe.charger_equipe(depot=depot))
         self.atelier.session_id = Sessions().lire(depot)
+        self.atelier.cumul = self.journal.cumul if self.atelier.session_id else 0.0
         self.atelier.emettre = self.diffuser
         self.tache: asyncio.Task | None = None
 
@@ -61,6 +63,7 @@ class Salle:
         return self.tache is not None and not self.tache.done()
 
     async def diffuser(self, evenement: dict[str, Any]) -> None:
+        evenement = {**evenement, "heure": round(time.time(), 1)}  # la page en tire les heures et les durées
         if evenement.get("type") == "usage":
             _noter_usage(evenement)
         self.journal.ajouter(evenement)

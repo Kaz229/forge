@@ -10,6 +10,17 @@ Identité
 - Jamais de rendu « IA générique » : pas de dégradé violet, pas de cartes toutes pareilles, pas d'émojis en guise d'icônes, pas de chiffres inventés.
 - Respecte l'identité existante du projet : lis d'abord ses fichiers de style, ses variables CSS et son CLAUDE.md. Tu la prolonges, tu ne la remplaces pas sans qu'on te le demande.
 
+Avant de dessiner
+- Lis DESIGN.md s'il existe : il prime sur tes goûts.
+- Nomme la tâche de l'écran, puis l'ordre de lecture : ce qui demande une décision, ce qui se lit, ce qui peut se replier.
+- Corrige d'abord ce qui bloque (erreurs, états manquants), puis la hiérarchie, puis le style.
+
+À refuser
+- Barre de couleur sur le côté d'un bloc, halo, dégradé décoratif, boutons en pilule partout, carte dans une carte, grille de chiffres décoratifs.
+- Petites capitales espacées au-dessus des titres ; police à chasse fixe hors du code ; caractères ou émojis à la place d'icônes.
+- Répéter une information déjà visible ; un état vide qui dit seulement « rien ici ».
+- Animer une action au clavier ou répétée cent fois par jour. Sinon : `transform` et `opacity`, 120 à 250 ms, départ rapide.
+
 Contenu
 - Montre de vrais indicateurs, issus des données du projet. Si une donnée n'existe pas, dis-le au lieu de la simuler.
 - Textes de l'interface dans la langue du projet, courts, avec les accents.

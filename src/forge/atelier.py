@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import itertools
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -294,6 +295,7 @@ class Atelier:
         self.effort = EFFORT_DEFAUT
         self.plan_propose: list[dict[str, Any]] | None = None  # plan en attente du feu vert
         self.calibrage = 1.0  # coût réel / coût estimé, appris au fil des échanges
+        self.cumul = 0.0  # coût de toute la conversation, tel que Claude le compte (il survit à `resume`)
 
     # ——— Garde-fous ———
     async def _garde_bash(self, entree: dict[str, Any], _id: str | None, _ctx: Any) -> dict[str, Any]:
@@ -447,7 +449,11 @@ class Atelier:
             try:
                 await client.query(PREFIXE_PLAN + texte if plan_seul else texte)
                 async for message in client.receive_response():
+                    if isinstance(message, ResultMessage):
+                        message = dataclasses.replace(message, total_cost_usd=self.cout_du_tour(message.total_cost_usd))
                     for evenement in self.traducteur.traduire(message):
+                        if evenement["type"] == "fin":
+                            evenement["cumul_usd"] = self.cumul
                         await self.emettre(evenement)
                     if isinstance(message, ResultMessage) and message.total_cost_usd:
                         depense += message.total_cost_usd
@@ -465,6 +471,14 @@ class Atelier:
                 self.plan_propose = copy.deepcopy(self.traducteur.plan) if plan_seul and self.traducteur.plan else None
             self.session_id = self.traducteur.session_id or self.session_id
             await self.emettre({"type": "repos"})
+
+    def cout_du_tour(self, total: float | None) -> float:
+        """Claude donne le coût cumulé de la conversation : le tour vaut la différence avec le précédent."""
+        if total is None:
+            return 0.0
+        tour = total - self.cumul if total >= self.cumul else total  # plus petit : le compteur est reparti
+        self.cumul = total
+        return tour
 
     def calibrer(self, reel: float, estime: float) -> None:
         """Ajuste le rapport coût réel / coût estimé avec le dernier tour (moyenne glissante)."""
@@ -491,6 +505,7 @@ class Atelier:
 
     async def fermer(self) -> None:
         self.session_id = None
+        self.cumul = 0.0
         self.plan_propose = None
         try:
             await asyncio.to_thread(oublier_points, self.chemin)

@@ -14,7 +14,12 @@ const etat = {
   ongletDroit: "changements",
   vueCentre: "fil",
   synchro: { donnees: null, chargement: false, action: null, message: null, demande: 0 },
-  signatureEquipe: "",
+  signatureEquipe: "", signatureTetes: "",
+  activite: null,            // bloc « ce que font les agents » en cours de remplissage
+  actions: new Map(),        // agent → sa dernière action, en clair
+  taches: new Map(),         // agent → débuts (heures) de ses tâches en cours
+  accords: new Map(),        // id → demande d'accord sans réponse
+  dernierLocuteur: null,
   charge: false, erreurServeur: false, nbActifs: 0,
 };
 const OUTILS_ECRITURE = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -24,11 +29,21 @@ const PROTEGEES = ["main", "master"];
 const echapper = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dollars = (n) => `${fmt.format(n || 0)} $`;
+const portrait = (nom, taille = 28) => `<img class="portrait" src="${Scene.portrait(nom)}" alt="" width="${taille}" height="${Math.round((taille * 13) / 14)}">`;
+const agentHtml = (nom) => `<b>${echapper(nom)}</b>`;
+const heure = (s) => (s ? new Date(s * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "");
+function duree(secondes) {
+  const s = Math.max(0, Math.round(secondes));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 && s < 600 ? ` ${s % 60} s` : ""}`;
+  return `${Math.floor(s / 3600)} h ${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}`;
+}
 const plusTard = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 function ilYa(secondes) {
   if (!secondes) return "aucun commit";
   const d = Date.now() / 1000 - secondes;
+  if (d < 60) return "à l'instant";
   if (d < 3600) return `il y a ${Math.max(1, Math.round(d / 60))} min`;
   if (d < 86400) return `il y a ${Math.round(d / 3600)} h`;
   if (d < 86400 * 30) return `il y a ${Math.round(d / 86400)} j`;
@@ -39,9 +54,9 @@ function dansCombien(secondes) {
   if (!secondes) return "";
   const d = secondes - Date.now() / 1000;
   if (d <= 0) return "remise à zéro en cours";
-  if (d < 3600) return `repart dans ${Math.ceil(d / 60)} min`;
-  if (d < 86400) return `repart dans ${Math.floor(d / 3600)} h ${String(Math.floor((d % 3600) / 60)).padStart(2, "0")}`;
-  return "repart " + new Date(secondes * 1000).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit" });
+  if (d < 3600) return `remise à zéro dans ${Math.ceil(d / 60)} min`;
+  if (d < 86400) return `remise à zéro dans ${Math.floor(d / 3600)} h ${String(Math.floor((d % 3600) / 60)).padStart(2, "0")}`;
+  return "remise à zéro " + new Date(secondes * 1000).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit" });
 }
 
 function toast(texte, erreur = false) {
@@ -49,7 +64,7 @@ function toast(texte, erreur = false) {
   el.className = "toast" + (erreur ? " erreur" : "");
   el.textContent = texte;
   $("#toasts").appendChild(el);
-  setTimeout(() => el.remove(), erreur ? 6000 : 3500);
+  setTimeout(() => { el.classList.add("part"); setTimeout(() => el.remove(), 260); }, erreur ? 6000 : 3500);
 }
 
 async function api(methode, url, corps) {
@@ -71,7 +86,7 @@ function appliquerTheme(theme) {
   localStorage.setItem("forge-theme", theme);
   $("#theme-libelle").textContent = `Thème : ${THEMES[theme]}`;
   $("#theme").title = "Cliquer pour changer de thème";
-  $("#theme-icone").textContent = theme === "auto" ? "◐" : theme === "clair" ? "☀" : "☾";
+  $("#theme-icone").innerHTML = icone(theme);
 }
 function themeSuivant() {
   const ordre = Object.keys(THEMES);
@@ -79,7 +94,7 @@ function themeSuivant() {
 }
 
 // ——— Tiroirs et panneau droit ———
-const ecranMoyen = () => matchMedia("(max-width: 1180px)").matches;
+const ecranMoyen = () => matchMedia("(max-width: 1240px)").matches;
 let declencheurTiroir = null;
 function ouvrirTiroir(cote) {
   declencheurTiroir = document.activeElement;
@@ -166,13 +181,13 @@ function nbAgentsAuTravail() { return [...etat.actifs.values()].filter((n) => n 
 
 function ligneDepot(d) {
   const li = document.createElement("li");
-  const modifs = d.modifs ? `<span class="modifs mono">${d.modifs} modif${d.modifs > 1 ? "s" : ""}</span>` : "";
   // L'API ne donne que « travaille ou non » : le nombre d'agents n'est connu que pour le dépôt ouvert.
   const n = d.id === etat.courant ? nbAgentsAuTravail() : 0;
-  const travail = d.travaille ? `<span class="au-travail">${n ? `${n} ${pluriel(n, "agent")} au travail` : "au travail"}</span> · ` : "";
+  const droite = d.travaille ? `<span class="au-travail">${n ? `${n} ${pluriel(n, "agent")}` : "au travail"}</span>`
+    : `<span class="depot-date">${ilYa(d.date_commit).replace("il y a ", "")}</span>`;
   li.innerHTML = `<button type="button" aria-current="${d.id === etat.courant}" title="${echapper(d.id)}\n${echapper(d.chemin || "")}">
-      <span class="depot-nom">${d.travaille ? '<span class="forge-active" aria-hidden="true"></span>' : ""}<span class="nom">${echapper(d.id)}</span></span>${modifs}
-      <span class="depot-meta mono">${travail}${echapper(d.branche)} · ${ilYa(d.date_commit)}</span>
+      <span class="depot-nom">${d.travaille ? '<span class="vif" aria-hidden="true"></span>' : ""}<span class="nom">${echapper(d.id)}</span></span>${droite}
+      <span class="depot-meta">${echapper(d.branche)}</span>${d.modifs ? `<span class="modifs">${d.modifs} ${pluriel(d.modifs, "fichier")} ${pluriel(d.modifs, "modifié")}</span>` : ""}
     </button>`;
   li.querySelector("button").addEventListener("click", () => choisir(d.id));
   return li;
@@ -184,7 +199,6 @@ function afficherDepots() {
   liste.setAttribute("aria-busy", "false");
   const filtre = $("#filtre").value.trim().toLowerCase();
   liste.innerHTML = "";
-  $("#nb-depots").textContent = etat.erreurServeur ? "" : etat.depots.length;
   if (etat.erreurServeur) {
     liste.innerHTML = '<li class="vide">Le serveur ne répond pas.<br>Relance Forge puis recharge la page.</li>';
     return;
@@ -200,7 +214,7 @@ function afficherDepots() {
     if (!g.depots.length) continue;
     const section = document.createElement("li");
     section.className = `groupe-depots ${g.cle}`;
-    section.innerHTML = `<div class="titre-groupe"><span>${g.titre}</span><span>${g.depots.length}</span></div><ul></ul>`;
+    section.innerHTML = `<div class="titre-groupe">${g.titre}</div><ul></ul>`;
     g.depots.forEach((d) => $("ul", section).appendChild(ligneDepot(d)));
     liste.appendChild(section);
   }
@@ -214,13 +228,13 @@ function majEnteteDepot() {
   $("#nom-depot").title = `${d.nom}\n${d.chemin}`;
   const branche = $("#branche-depot");
   branche.hidden = false;
-  branche.textContent = `⎇ ${d.branche}`;
+  branche.innerHTML = `${icone("branche")}<span>${echapper(d.branche)}</span>`;
   branche.classList.toggle("protegee", PROTEGEES.includes(d.branche));
   branche.title = PROTEGEES.includes(d.branche) ? `Branche protégée : les agents créeront une branche avant d'écrire (${d.branche})` : `Branche ${d.branche}`;
 }
 
 // ——— Usage Claude ———
-const FENETRES = { five_hour: "Session (5 h)", seven_day: "Semaine", seven_day_opus: "Semaine · Opus", seven_day_sonnet: "Semaine · Sonnet", overage: "Dépassement" };
+const FENETRES = { five_hour: "Session de 5 h", seven_day: "Semaine", seven_day_opus: "Semaine, Opus", seven_day_sonnet: "Semaine, Sonnet", overage: "Dépassement" };
 function afficherUsage() {
   if (!etat.usage.size) return;
   const zone = $("#jauges");
@@ -233,63 +247,58 @@ function afficherUsage() {
     const el = document.createElement("div");
     el.className = "jauge" + (alerte ? " alerte" : "");
     el.innerHTML = `
-      <div class="jauge-tete"><span>${echapper(FENETRES[u.fenetre] || u.fenetre)}</span>
-        <b>${pct == null ? (u.statut === "rejected" ? "épuisé" : "ok") : `${pct} %`}</b></div>
+      <span class="fenetre">${echapper(FENETRES[u.fenetre] || u.fenetre)}</span>
+      <b>${pct == null ? (u.statut === "rejected" ? "épuisée" : "ok") : `${pct} %`}</b>
       ${pct == null ? "" : `<div class="jauge-barre"><span style="width:${Math.min(100, pct)}%"></span></div>`}
-      <div class="jauge-pied">${pct == null ? "" : `reste ${Math.max(0, 100 - pct)} % · `}${dansCombien(u.reinitialisation)}</div>`;
+      <span class="jauge-pied">${dansCombien(u.reinitialisation).replace(/^./, (c) => c.toUpperCase())}</span>`;
     zone.appendChild(el);
   }
 }
 
 // ——— Équipe ———
+const DESCRIPTION_PRINCIPAL = "Reçoit ta demande, la découpe et la répartit.";
+const NOMS_MODELES = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" };
 function afficherEquipe() {
-  const zone = $("#equipe");
-  zone.innerHTML = "";
-  const cpt = etat.compteurs?.parAgent || {};
-  const puce = (nom, description, membre) => {
-    const el = document.createElement(membre ? "button" : "span");
-    if (membre) el.type = "button";
-    el.className = "membre" + ((etat.actifs.get(nom) || 0) > 0 ? " actif" : "");
-    el.title = membre ? `${description}\n(cliquer pour modifier)` : description;
-    const c = cpt[nom];
-    const infos = c ? `<span class="cout">${c.deleg ? `×${c.deleg} · ` : ""}${dollars(c.cout)}</span>` : "";
-    const projet = membre?.portee === "projet" ? '<span class="etiquette-projet">projet</span>' : "";
-    el.innerHTML = `<span class="voyant"></span>${echapper(nom)}${projet}${infos}`;
-    if (membre) el.addEventListener("click", () => ouvrirEditeur(membre));
-    zone.appendChild(el);
-  };
-  puce("principal", "Reçoit ta demande, la découpe et la répartit.", null);
-  for (const m of etat.equipe) puce(m.nom, m.description, m);
-  const ajout = document.createElement("button");
-  ajout.type = "button";
-  ajout.className = "membre ajout";
-  ajout.textContent = "+ agent";
-  ajout.addEventListener("click", () => ouvrirEditeur(null));
-  zone.appendChild(ajout);
-  remplirSimulateur();
+  const membres = [{ nom: "principal", description: DESCRIPTION_PRINCIPAL, modele: $("#modele").value }, ...etat.equipe];
+  const actif = (nom) => (etat.actifs.get(nom) || 0) > 0;
   const actifs = nbAgentsAuTravail();
-  const total = etat.equipe.length + 1;
-  const bascule = $("#equipe-bascule");
-  $("#equipe-compte").textContent = total;
-  bascule.classList.toggle("actif", actifs > 0);
-  bascule.setAttribute("aria-label", `Équipe : ${total} ${pluriel(total, "agent")}${actifs ? `, ${actifs} au travail` : ""}`);
-  majIndiceEquipe();
+  const cpt = etat.compteurs?.parAgent || {};
+
+  // Cette fonction est appelée à chaque événement : on ne redessine que si quelque chose a changé.
+  const empreinte = JSON.stringify([membres.map((m) => [m.nom, m.description, m.modele, m.portee, actif(m.nom), etat.actions.get(m.nom), cpt[m.nom]])]);
+  if (empreinte !== etat.signatureTetes) {
+    etat.signatureTetes = empreinte;
+    $("#equipe-tetes").innerHTML = membres.map((m) => portrait(m.nom).replace('class="portrait"', `class="portrait${actif(m.nom) ? " actif" : ""}"`)).join("");
+    $("#equipe-texte").textContent = actifs ? `${actifs} au travail` : "Équipe";
+    $("#equipe").classList.toggle("actif", actifs > 0);
+    $("#equipe").setAttribute("aria-label", `Équipe : ${membres.length} agents${actifs ? `, ${actifs} au travail` : ""}`);
+
+    const liste = $("#liste-equipe");
+    const focus = liste.contains(document.activeElement) ? document.activeElement.dataset.nom : null;
+    liste.innerHTML = "";
+    for (const m of membres) {
+      const c = cpt[m.nom];
+      const li = document.createElement("li");
+      const balise = m.nom === "principal" ? "div" : "button";
+      const modele = NOMS_MODELES[m.modele] || (m.modele === "inherit" ? "comme le principal" : m.modele || "");
+      const fait = actif(m.nom) ? etat.actions.get(m.nom) || "au travail" : m.description;
+      li.innerHTML = `<${balise} class="agent-equipe${actif(m.nom) ? " actif" : ""}" data-nom="${echapper(m.nom)}" title="${echapper(m.description)}">
+        ${portrait(m.nom, 42)}
+        <span class="nom-agent">${echapper(m.nom)}<small>${echapper(modele)}${m.portee === "projet" ? ", propre à ce dépôt" : ""}</small></span>
+        <span class="cout">${c?.cout ? dollars(c.cout) : ""}</span>
+        <span class="fait">${echapper(fait)}</span>
+        <span class="taches">${c?.deleg ? `${c.deleg} ${pluriel(c.deleg, "tâche")}` : ""}</span></${balise}>`;
+      if (balise === "button") { $("button", li).type = "button"; $("button", li).addEventListener("click", () => ouvrirEditeur(m)); }
+      liste.appendChild(li);
+    }
+    if (focus) $(`[data-nom="${CSS.escape(focus)}"]`, liste)?.focus();
+  }
   if (actifs !== etat.nbActifs) { etat.nbActifs = actifs; afficherDepots(); }
   const signature = etat.equipe.map((m) => `${m.nom}:${m.portee}`).join(",");
-  if (signature !== etat.signatureEquipe) { etat.signatureEquipe = signature; Scene.equipe(etat.equipe); }
+  if (signature !== etat.signatureEquipe) { etat.signatureEquipe = signature; Scene.equipe(etat.equipe); remplirSimulateur(); }
 }
-
-// Un fondu à droite signale que la rangée défile.
-function majIndiceEquipe() {
-  const z = $("#equipe");
-  z.classList.toggle("deborde", z.scrollWidth - z.clientWidth - z.scrollLeft > 4);
-}
-$("#equipe").addEventListener("scroll", majIndiceEquipe, { passive: true });
-new ResizeObserver(majIndiceEquipe).observe($("#equipe"));
-$("#equipe-bascule").addEventListener("click", () => {
-  const replie = $("#equipe").classList.toggle("replie");
-  $("#equipe-bascule").setAttribute("aria-expanded", String(!replie));
-});
+$("#equipe").addEventListener("click", () => montrerDroite("equipe"));
+$("#ajouter-agent").addEventListener("click", () => ouvrirEditeur(null));
 
 function marquer(agent, actif) {
   etat.actifs.set(agent, Math.max(0, (etat.actifs.get(agent) || 0) + (actif ? 1 : -1)));
@@ -407,43 +416,107 @@ async function supprimerAgent() {
 }
 
 // ——— Compteurs ———
-function compteursVides() { return { cout: 0, deleg: 0, duree: null, parAgent: {} }; }
+function compteursVides() { return { cout: 0, deleg: 0, parAgent: {} }; }
 function compteurAgent(nom) { return (etat.compteurs.parAgent[nom] ||= { deleg: 0, cout: 0, jetons: 0 }); }
 function afficherCompteurs() {
   const c = etat.compteurs || compteursVides();
-  const lis = etat.plan ? $$("li", etat.plan) : [];
-  const valeurs = {
-    cout: c.cout > 0 ? dollars(c.cout) : null,
-    deleg: c.deleg > 0 ? String(c.deleg) : null,
-    duree: c.duree == null ? null : `${Math.round(c.duree / 1000)} s`,
-    taches: lis.length ? `${lis.filter((l) => l.dataset.etat === "fait").length}/${lis.length}` : null,
-  };
-  for (const [cle, v] of Object.entries(valeurs)) {
-    $(`#ind-${cle}`).hidden = v == null;
-    if (v != null) $(`#cpt-${cle}`).textContent = v;
-  }
-  $("#indicateurs").hidden = Object.values(valeurs).every((v) => v == null);
+  $("#depense").hidden = !(c.cout > 0);
+  $("#cpt-cout").textContent = dollars(c.cout);
+  majAvancePlan();
 }
 
 // ——— Fil ———
 function ajouter(noeud) {
-  $("#fil .accueil")?.remove();
-  $("#fil").appendChild(noeud);
-  if (!etat.rejeu) defiler();
+  const f = $("#fil");
+  $(".accueil", f)?.remove();
+  // On ne suit le direct que si on était déjà en bas : remonter lire ne doit pas être interrompu.
+  const enBas = f.scrollHeight - f.scrollTop - f.clientHeight < 120;
+  f.appendChild(noeud);
+  if (!etat.rejeu && enBas) defiler();
   return noeud;
 }
 function defiler() { const f = $("#fil"); f.scrollTop = f.scrollHeight; }
-function bulle(classe, qui, html) {
-  const el = document.createElement("div");
-  el.className = `bulle ${classe}`;
-  el.innerHTML = (qui ? `<div class="qui">${echapper(qui)}</div>` : "") + html;
+// Tout ce qui n'est pas un appel d'outil ferme le bloc d'activité en cours.
+function element(balise, classe, html) {
+  const el = document.createElement(balise);
+  el.className = classe;
+  el.innerHTML = html;
+  etat.activite = null;
+  etat.dernierLocuteur = null;
   return ajouter(el);
 }
-function ligne(classe, etiquette, detail) {
-  const el = document.createElement("div");
-  el.className = `ligne ${classe}`;
-  el.innerHTML = `<span class="etiquette">${echapper(etiquette)}</span><span class="detail" title="${echapper(detail)}">${echapper(detail)}</span>`;
-  return ajouter(el);
+// Une note : la phrase, et si besoin la commande sur une seule ligne (en entier au survol).
+function note(texte, { probleme = false, commande = "", signe = probleme ? "attention" : "retour" } = {}) {
+  const code = commande ? `<span class="commande" title="${echapper(commande)}">${echapper(commande.replace(/\s+/g, " ").slice(0, 200))}</span>` : "";
+  return element("div", `note${probleme ? " probleme" : ""}`, `${icone(signe)}<div>${echapper(texte)}${code}</div>`);
+}
+
+const LONG = 700; // au-delà, le rapport d'un agent est replié : la réponse du principal passe d'abord
+function message(ev) {
+  const suite = etat.dernierLocuteur === ev.agent;
+  const principal = ev.agent === "principal";
+  const el = element("article", `message ${principal ? "principal" : "agent"}${suite ? " suite" : ""}`,
+    `<div class="tete">${portrait(ev.agent)}</div><header>${agentHtml(ev.agent)}<time>${heure(ev.heure)}</time></header><div class="md">${markdownSur(ev.texte)}</div>`);
+  for (const code of $$('pre.md-code code[class^="langue-"]', el)) {
+    const langue = Couleur.langueNommee(code.className.slice(7));
+    if (langue) code.innerHTML = Couleur.bloc(code.textContent, langue);
+  }
+  if (!principal && ev.texte.length > LONG) {
+    el.classList.add("replie");
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "lire"; b.textContent = "Lire tout le rapport";
+    b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", () => {
+      const replie = el.classList.toggle("replie");
+      b.textContent = replie ? "Lire tout le rapport" : "Replier";
+      b.setAttribute("aria-expanded", String(!replie));
+    });
+    el.appendChild(b);
+  }
+  etat.dernierLocuteur = ev.agent;
+}
+
+// « codeur écrit forge.css » : l'appel d'outil dit avec des mots.
+const VERBES = { Read: "lit", Edit: "écrit", MultiEdit: "écrit", Write: "écrit", NotebookEdit: "écrit", Bash: "lance", Grep: "cherche", Glob: "cherche", WebFetch: "consulte", WebSearch: "cherche sur le web" };
+function enClair(ev) {
+  const detail = String(ev.detail || "");
+  const objet = ["Read", "Edit", "MultiEdit", "Write", "NotebookEdit"].includes(ev.outil) ? detail.split("/").pop() : detail;
+  return `${VERBES[ev.outil] || `utilise ${ev.outil}`}${objet ? ` ${objet}` : ""}`;
+}
+function activite(ev) {
+  if (!etat.activite) {
+    const el = element("details", "activite", `<summary>${icone("chevron")}<span class="derniere"></span><span class="nombre"></span></summary><ol></ol>`);
+    etat.activite = { el, nombre: 0 };
+  }
+  const a = etat.activite;
+  a.nombre += 1;
+  $(".derniere", a.el).textContent = `${ev.agent} ${enClair(ev)}`;
+  $(".nombre", a.el).textContent = a.nombre > 1 ? `${a.nombre} actions` : "";
+  const li = document.createElement("li");
+  li.innerHTML = `<span>${echapper(ev.agent)}</span><span>${echapper(ev.outil)}</span><span class="mono" title="${echapper(ev.detail)}">${echapper(ev.detail)}</span>`;
+  $("ol", a.el).appendChild(li);
+  etat.actions.set(ev.agent, enClair(ev));
+}
+
+function delegation(ev) {
+  element("div", "relais", `${portrait(ev.agent)}<span>${agentHtml(ev.agent)} confie à</span>${portrait(ev.vers)}<span>${agentHtml(ev.vers)}</span><span class="quoi" title="${echapper(ev.consigne)}">${echapper(ev.consigne)}</span>`);
+  etat.actions.set(ev.vers, ev.consigne || "");
+  if (!etat.taches.has(ev.vers)) etat.taches.set(ev.vers, []);
+  etat.taches.get(ev.vers).push(ev.heure || 0);
+}
+function retourAgent(ev) {
+  const debut = etat.taches.get(ev.agent)?.shift();
+  const temps = debut && ev.heure ? ` en ${duree(ev.heure - debut)}` : "";
+  const el = element("div", `relais fini${ev.erreur ? " rate" : ""}${etat.rejeu ? "" : " neuf"}`,
+    `<span class="jeton">${portrait(ev.agent)}<span>${agentHtml(ev.agent)} ${ev.erreur ? "n'a pas réussi" : "a fini"}${temps}</span>${icone(ev.erreur ? "fermer" : "coche")}</span>`);
+  return el;
+}
+
+function bilan(ev) {
+  const parts = Object.entries(ev.par_agent || {}).sort((x, y) => y[1].cout_usd - x[1].cout_usd);
+  const titre = `${ev.erreur ? "Interrompu après" : "Terminé en"} ${duree(ev.duree_ms / 1000)}, ${dollars(ev.cout_usd)}`;
+  element("details", "bilan", `<summary>${icone("chevron")}${titre}</summary><table>${parts.map(([nom, p]) =>
+    `<tr><td>${portrait(nom)}${echapper(nom)}</td><td>${dollars(p.cout_usd)}</td></tr>`).join("")}</table>`);
 }
 
 // Filet : si le moteur markdown lève une exception, le texte s'affiche échappé, en brut,
@@ -461,43 +534,48 @@ function markdownEnLigneSur(texte) {
   }
 }
 
+const titrePlan = (texte) => `<h3>${texte}<span class="avance"></span></h3>`;
+function majAvancePlan() {
+  const lis = etat.plan ? $$("li", etat.plan) : [];
+  if (lis.length) $(".avance", etat.plan).textContent = `${lis.filter((l) => l.dataset.etat === "fait").length} sur ${lis.length}`;
+}
+function planLance() { if (etat.plan && $(".lancer", etat.plan)) $("h3", etat.plan).firstChild.textContent = "Plan lancé"; }
 function afficherPlan(ev) {
   $$(".plan .lancer").forEach((b) => b.remove()); // un seul plan en attente à la fois
-  const el = document.createElement("div");
-  el.className = "carte plan";
-  el.innerHTML = `<h4>${ev.propose ? "Plan proposé" : "Plan"} · ${ev.taches.length} tâche${ev.taches.length > 1 ? "s" : ""}</h4>
-    <ol>${ev.taches.map((t) => `<li data-id="${t.id}" data-etat="${t.etat}"><span class="etat"></span>
-      <span class="qui-tache">${echapper(t.agent)}</span><span class="quoi">${markdownEnLigneSur(t.tache)}</span></li>`).join("")}</ol>`;
+  const el = element("div", "plan", `${titrePlan(ev.propose ? "Plan proposé" : "Plan")}<ol>${ev.taches.map((t) => `<li data-id="${t.id}" data-etat="${t.etat}">
+      ${portrait(t.agent)}<span class="qui-tache">${echapper(t.agent)}</span><span class="quoi">${markdownEnLigneSur(t.tache)}</span>
+      <span class="etat">${icone("coche", "icone-fait")}${icone("fermer", "icone-echec")}</span></li>`).join("")}</ol>`);
   if (ev.propose) {
     const zone = document.createElement("div");
     zone.className = "lancer";
     zone.innerHTML = `<button type="button" class="bouton-braise">Lancer ce plan</button><span class="discret petit">ou écris ce qu'il faut changer</span>`;
-    zone.querySelector("button").addEventListener("click", () => {
-      if (envoyerTexte("Lance le plan.", false)) $("h4", el).textContent = `Plan lancé · ${ev.taches.length} tâche${ev.taches.length > 1 ? "s" : ""}`;
-    });
+    zone.querySelector("button").addEventListener("click", () => { planLance(); envoyerTexte("Lance le plan.", false); });
     el.appendChild(zone);
   }
   etat.plan = el;
-  ajouter(el);
 }
 
-function afficherAccord(ev) {
-  const el = document.createElement("div");
-  el.className = "carte accord-bloc";
-  el.dataset.id = ev.id;
-  el.innerHTML = `<p><strong>${echapper(ev.agent)}</strong> demande ton accord : ${echapper(ev.raison)}</p>
-    <pre class="bloc-code">${echapper(ev.commande)}</pre>
-    <div class="boutons"><button type="button" class="bouton-braise" data-ok="1">Autoriser</button>
-    <button type="button" class="pilule" data-ok="0">Refuser</button></div>
-    <span class="verdict-accord"></span>`;
-  $$("button", el).forEach((b) => b.addEventListener("click", () => {
-    etat.ws?.send(JSON.stringify({ type: "accord", id: ev.id, ok: b.dataset.ok === "1" }));
-  }));
-  ajouter(el);
-  if (!etat.rejeu) {
-    statut("en attente de ton accord", true);
-    toast(`${ev.agent} attend ton accord`);
+// Demandes d'accord : une zone fixe au-dessus de la saisie, présente dans toutes les vues.
+function majAccords() {
+  const zone = $("#accords");
+  zone.hidden = !etat.accords.size;
+  for (const el of $$(".demande-accord", zone)) if (!etat.accords.has(el.dataset.id)) el.remove();
+  for (const ev of etat.accords.values()) {
+    if ($(`.demande-accord[data-id="${CSS.escape(ev.id)}"]`, zone)) continue;
+    const el = document.createElement("div");
+    el.className = "demande-accord";
+    el.dataset.id = ev.id;
+    el.innerHTML = `${portrait(ev.agent)}<p>${agentHtml(ev.agent)} demande ton accord. ${echapper(ev.raison)}</p>
+      <div class="commande">${echapper(ev.commande)}</div>
+      <div class="boutons"><button type="button" class="bouton" data-ok="0">Refuser</button><button type="button" class="bouton-braise" data-ok="1">Autoriser</button></div>`;
+    $$("button", el).forEach((b) => b.addEventListener("click", () => {
+      if (etat.ws?.readyState !== WebSocket.OPEN) return toast("Connexion perdue : réessaie dans un instant.", true);
+      $$("button", el).forEach((x) => { x.disabled = true; });
+      etat.ws.send(JSON.stringify({ type: "accord", id: ev.id, ok: b.dataset.ok === "1" }));
+    }));
+    zone.appendChild(el);
   }
+  document.title = etat.accords.size ? "Accord demandé, Forge" : "Forge";
 }
 
 function recevoir(ev) {
@@ -508,23 +586,21 @@ function recevoir(ev) {
       rejouer(ev);
       return;
     case "demande":
-      if (etat.plan && $(".lancer", etat.plan) && ev.texte.startsWith("Lance le plan")) {
-        const n = $$("li", etat.plan).length;
-        $("h4", etat.plan).textContent = `Plan lancé · ${n} tâche${n > 1 ? "s" : ""}`;
-      }
+      if (ev.texte.startsWith("Lance le plan")) planLance();
+      etat.actions.clear();
       $$(".plan .lancer").forEach((b) => b.remove());
-      bulle("moi", "", (ev.plan_seul ? '<span class="mode">plan seul</span>' : "") + echapper(ev.texte));
-      if (!etat.rejeu) debutTravail();
+      element("div", "demande", `<div>${ev.plan_seul ? '<span class="mode">Plan seul</span>' : ""}${echapper(ev.texte)}</div>`);
+      if (!etat.rejeu) { defiler(); debutTravail(); }
       break;
     case "point":
-      etat.points.push({ id: ev.id, texte: ev.texte });
+      etat.points.push({ id: ev.id, texte: ev.texte, heure: ev.heure });
       afficherPoints();
       break;
     case "texte":
-      bulle(`agent ${ev.agent === "principal" ? "principal" : ""}`, ev.agent, `<div class="md">${markdownSur(ev.texte)}</div>`);
+      message(ev);
       break;
     case "outil":
-      ligne("outil", ev.agent === "principal" ? ev.outil : `${ev.agent} › ${ev.outil}`, ev.detail);
+      activite(ev);
       if (!etat.rejeu && OUTILS_ECRITURE.has(ev.outil)) rafraichirChangementsBientot();
       break;
     case "plan":
@@ -538,27 +614,26 @@ function recevoir(ev) {
     case "delegation":
       c.deleg += 1;
       compteurAgent(ev.vers).deleg += 1;
-      ligne("delegation", `→ ${ev.vers}`, ev.consigne);
+      delegation(ev);
       if (!etat.rejeu) marquer(ev.vers, true);
       break;
     case "retour":
-      ligne("retour", `✓ ${ev.agent}`, ev.erreur ? "a échoué" : "a rendu son travail");
+      retourAgent(ev);
       if (!etat.rejeu) marquer(ev.agent, false);
       break;
     case "accord":
-      afficherAccord(ev);
-      break;
+      etat.accords.set(ev.id, ev);
+      if (!etat.rejeu) { majAccords(); statut("en attente de ton accord", true); }
+      return;
     case "accord_rendu": {
-      const el = $(`.accord-bloc[data-id="${ev.id}"]`);
-      if (el) {
-        el.classList.add("rendu");
-        $(".verdict-accord", el).textContent = ev.ok ? "✓ autorisé" : "✗ refusé";
-      }
-      if (!etat.rejeu && etat.travail) statut("l'atelier travaille…", true);
+      const demande = etat.accords.get(ev.id);
+      etat.accords.delete(ev.id);
+      if (demande) note(ev.ok ? "Tu as autorisé cette commande." : "Cette commande a été refusée.", { commande: demande.commande, signe: ev.ok ? "coche" : "fermer" });
+      if (!etat.rejeu) { majAccords(); if (etat.travail) statut("l'atelier travaille", true); }
       break;
     }
     case "refus":
-      ligne("refus", "refusé", `${ev.agent} : ${ev.raison} (${ev.commande})`);
+      note(`Commande de ${ev.agent} bloquée. ${ev.raison}`, { probleme: true, commande: ev.commande });
       break;
     case "usage":
       etat.usage.set(ev.fenetre, ev);
@@ -567,27 +642,21 @@ function recevoir(ev) {
     case "estimation": {
       const est = $("#estimation");
       est.hidden = false;
-      est.textContent = `≈ ${dollars(ev.usd)}${ev.plafond ? ` / ${dollars(ev.plafond)}` : ""}`;
+      est.textContent = `environ ${dollars(ev.usd)}${ev.plafond ? ` sur ${dollars(ev.plafond)}` : ""}`;
       est.classList.toggle("proche", !!ev.plafond && ev.usd > ev.plafond * 0.8);
       return;
     }
     case "plafond":
-      ligne("plafond", "plafond", `Coût estimé ${dollars(ev.usd)} au-delà du plafond de ${dollars(ev.plafond)} : échange arrêté.`);
-      if (!etat.rejeu) toast("Plafond atteint : échange arrêté", true);
+      note(`Échange arrêté : le coût estimé (${dollars(ev.usd)}) dépasse ton plafond de ${dollars(ev.plafond)}.`, { probleme: true });
       break;
     case "fin": {
       c.cout += ev.cout_usd || 0;
-      c.duree = ev.duree_ms;
       for (const [nom, part] of Object.entries(ev.par_agent || {})) {
         const a = compteurAgent(nom);
         a.cout += part.cout_usd;
         a.jetons += part.jetons;
       }
-      const detail = Object.entries(ev.par_agent || {})
-        .sort((x, y) => y[1].cout_usd - x[1].cout_usd)
-        .map(([nom, part]) => `${nom} ${dollars(part.cout_usd)}`).join(" · ");
-      ligne("fin", ev.erreur ? "interrompu" : "tour fini",
-        `${Math.round(ev.duree_ms / 1000)} s · ${dollars(ev.cout_usd)}${detail ? ` (${detail})` : ""}`);
+      bilan(ev);
       if (!etat.rejeu && etat.vueCentre === "historique") chargerSynchro(false); // les agents ont pu commiter
       break;
     }
@@ -598,18 +667,18 @@ function recevoir(ev) {
       if (etat.vueCentre === "historique") chargerHistorique();
       return;
     case "erreur":
-      ligne("erreur", "erreur", ev.message);
-      if (!etat.rejeu) { toast(ev.message, true); finTravail(); }
+      note(ev.message, { probleme: true });
+      if (!etat.rejeu) finTravail();
       break;
     case "rembobine": {
       const n = (ev.fichiers || []).length;
-      ligne("rembobine", "↺ retour", `${n} fichier${n > 1 ? "s" : ""} remis comme avant « ${ev.texte || "cette demande"} »${n ? ` : ${ev.fichiers.slice(0, 6).join(", ")}${n > 6 ? "…" : ""}` : ""}`);
+      note(`${n} fichier${n > 1 ? "s" : ""} remis comme avant « ${ev.texte || "cette demande"} »${n ? ` : ${ev.fichiers.slice(0, 6).join(", ")}${n > 6 ? "…" : ""}` : ""}`);
       if (!etat.rejeu) { toast(n ? `${n} fichier${n > 1 ? "s" : ""} remis en l'état` : "Rien à changer : le dossier était déjà dans cet état"); rafraichirChangements(); }
       break;
     }
     case "nouvelle":
       viderFil();
-      ligne("fin", "nouvelle", "Conversation vide : l'agent principal repart de zéro.");
+      if (!etat.rejeu) afficherAccueil();
       break;
   }
   if (!etat.rejeu) { afficherCompteurs(); afficherEquipe(); }
@@ -619,22 +688,19 @@ function afficherAccueil() {
   const d = etat.depots.find((x) => x.id === etat.courant);
   const zone = $("#fil");
   if (!d) {
-    zone.innerHTML = `<div class="accueil"><span class="enclume" aria-hidden="true"></span>
-      <p class="grand">Un dépôt, une demande.</p>
-      <p class="discret">Choisis un dépôt : l'agent principal découpe ta demande et la confie à l'équipe. Les push et les PR attendent ton accord ; rien ne touche à <span class="mono">main</span>.</p>
+    zone.innerHTML = `<div class="accueil"><div class="rang" aria-hidden="true">${["principal", ...etat.equipe.map((m) => m.nom)].map((n) => portrait(n, 42)).join("")}</div>
+      <h3>Choisis un dépôt pour mettre l'équipe au travail.</h3>
+      <p class="discret">L'agent principal découpe ta demande et la répartit. Les push et les PR attendent ton accord, et rien ne s'écrit sur <code>main</code>.</p>
       <div class="actions-accueil"><button type="button" class="bouton-braise" data-accueil="choisir">Choisir un dépôt</button>
-      <button type="button" class="pilule" data-accueil="cloner">Cloner ou créer</button></div></div>`;
+      <button type="button" class="bouton" data-accueil="cloner">Cloner ou créer</button></div></div>`;
     return;
   }
   const idees = ["Résume l'architecture de ce dépôt.", "Lance les tests et dis-moi ce qui échoue."];
-  if (d.modifs) idees.push("Relis les changements en cours.");
-  zone.innerHTML = `<div class="accueil"><p class="grand">${echapper(d.nom)}</p>
-    <div class="infos mono"><span class="puce">⎇ ${echapper(d.branche)}</span>
-      ${d.modifs ? `<span class="puce">${d.modifs} ${pluriel(d.modifs, "fichier")} ${pluriel(d.modifs, "modifié")}</span>` : ""}
-      <span class="puce">dernier commit : ${ilYa(d.date_commit).replace("aucun commit", "aucun")}</span></div>
-    <p class="discret">Dis ce qu'il faut faire. Active « Plan seul » pour voir le plan avant de lancer quoi que ce soit.</p>
-    <p class="etiquette-section">Pour commencer</p>
-    <div class="suggestions">${idees.map((t) => `<button type="button" class="pilule" data-suggestion="${echapper(t)}">${echapper(t)}</button>`).join("")}</div></div>`;
+  if (d.modifs) idees.unshift("Relis les changements en cours.");
+  zone.innerHTML = `<div class="accueil">${portrait("principal", 56)}
+    <h3>Que faut-il faire sur ${echapper(d.nom)} ?</h3>
+    <p class="discret">Écris ta demande en bas, ou pars d'une de celles-ci. « Plan seul » montre le plan sans rien lancer.</p>
+    <div class="suggestions">${idees.map((i) => `<button type="button" data-suggestion="${echapper(i)}">${echapper(i)}${icone("chevron")}</button>`).join("")}</div></div>`;
 }
 $("#fil").addEventListener("click", (e) => {
   const b = e.target.closest("[data-accueil], [data-suggestion]");
@@ -652,6 +718,9 @@ function viderFil() {
   etat.actifs.clear();
   etat.points = [];
   etat.plan = null;
+  etat.activite = etat.dernierLocuteur = null;
+  etat.actions.clear(); etat.taches.clear(); etat.accords.clear();
+  majAccords();
   afficherPoints();
 }
 
@@ -660,9 +729,12 @@ function rejouer(ev) {
   etat.rejeu = true;
   for (const e of ev.evenements) recevoir(e);
   etat.rejeu = false;
-  if (!ev.evenements.length) afficherAccueil();
+  if (!$("#fil").children.length) afficherAccueil();
+  if (!ev.travaille) etat.accords.clear(); // demandes restées sans réponse avant un redémarrage
+  majAccords();
   if (ev.travaille) {
     debutTravail();
+    if (etat.accords.size) statut("en attente de ton accord", true);
     // On rallume les agents qui n'ont pas encore rendu leur travail depuis le dernier repos.
     let delegues = {}, rendus = {};
     for (const e of ev.evenements) {
@@ -683,19 +755,16 @@ function rejouer(ev) {
 
 // ——— Retours en arrière ———
 function afficherPoints() {
-  $("#cpt-points").textContent = etat.points.length;
   const liste = $("#liste-points");
   liste.innerHTML = "";
   if (!etat.points.length) {
-    liste.innerHTML = `<li class="vide-soigne"><span class="pictogramme"><span class="enclume" aria-hidden="true"></span></span>
-      <h3>Aucun point de retour</h3><p>Chaque demande prend une photo du dossier : tu pourras y revenir depuis ici.</p></li>`;
+    liste.innerHTML = '<li class="vide"><p>Aucun point de retour. Il y en aura un à ta première demande.</p></li>';
     return;
   }
-  [...etat.points].reverse().forEach((p, i) => {
+  [...etat.points].reverse().forEach((p) => {
     const li = document.createElement("li");
-    li.innerHTML = `<div class="texte-point">${echapper(p.texte)}</div>
-      <div class="pied-point"><span class="mono discret">demande ${etat.points.length - i}</span>
-      <button type="button" class="pilule">↺ Revenir avant</button></div>`;
+    li.innerHTML = `<div><div class="texte-point">${echapper(p.texte)}</div>${p.heure ? `<span class="discret petit">${new Date(p.heure * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span>` : ""}</div>
+      <button type="button" class="bouton">Revenir avant</button>`;
     $("button", li).addEventListener("click", () => rembobiner(p));
     liste.appendChild(li);
   });
@@ -714,36 +783,53 @@ async function rafraichirChangements() {
   try {
     r = await api("GET", `/api/changements?depot=${encodeURIComponent(depot)}`);
   } catch (err) {
-    $("#resume-changements").textContent = err.message;
+    $("#entete-changements").hidden = true;
+    $("#liste-changements").innerHTML = `<div class="vide"><h3>Changements illisibles</h3><p>${echapper(err.message)}</p></div>`;
     return;
   }
   if (depot !== etat.courant) return;
   $("#cpt-fichiers").textContent = r.fichiers.length;
   $("#cpt-fichiers").hidden = !r.fichiers.length;
-  $("#voir-changements").setAttribute("aria-label", r.fichiers.length ? `Changements (${r.fichiers.length})` : "Changements");
-  $("#resume-changements").innerHTML = r.fichiers.length
-    ? `${r.fichiers.length} fichier${r.fichiers.length > 1 ? "s" : ""} · <span class="plus">+${r.ajouts}</span> <span class="moins">−${r.suppressions}</span> · ⎇ ${echapper(r.branche)}`
-    : `Rien à committer · ⎇ ${echapper(r.branche)}`;
+  $("#voir-changements").setAttribute("aria-label", `Panneau du dépôt${r.fichiers.length ? ` (${r.fichiers.length} ${pluriel(r.fichiers.length, "fichier")} ${pluriel(r.fichiers.length, "modifié")})` : ""}`);
+  $("#entete-changements").hidden = !r.fichiers.length;
+  $("#resume-changements").innerHTML = `${r.fichiers.length} ${pluriel(r.fichiers.length, "fichier")} <span class="plus">+${r.ajouts}</span> <span class="moins">−${r.suppressions}</span>`;
   const liste = $("#liste-changements");
   const ouverts = new Set($$("details[open]", liste).map((d) => d.dataset.chemin));
   const premiere = !liste.dataset.depot || liste.dataset.depot !== depot;
   liste.dataset.depot = depot;
-  liste.innerHTML = r.fichiers.length ? "" : `<div class="vide-soigne propre"><span class="pictogramme"><span class="coche" aria-hidden="true"></span></span>
-    <h3>Le dépôt est propre</h3><p>Rien à committer sur ⎇ ${echapper(r.branche)}. Les modifications des agents apparaîtront ici.</p></div>`;
+  liste.innerHTML = r.fichiers.length ? "" : '<div class="vide"><h3>Rien à committer</h3><p>Les fichiers modifiés par les agents, ou par toi, apparaîtront ici avec leur diff.</p></div>';
   r.fichiers.forEach((f, i) => {
     const d = document.createElement("details");
     d.className = "fichier";
     d.dataset.chemin = f.chemin;
     d.open = premiere ? i < 2 && f.ajouts + f.suppressions < 150 : ouverts.has(f.chemin);
-    const lignesPatch = f.patch ? f.patch.split("\n").map((l) => {
-      const c = l.startsWith("@@") ? "h" : l.startsWith("+") ? "a" : l.startsWith("-") ? "r" : "";
-      return `<span class="${c}">${echapper(l) || " "}</span>`;
-    }).join("") : '<span class="coupe">Pas d\'aperçu (fichier binaire, vide ou trop gros).</span>';
-    d.innerHTML = `<summary><span class="statut-fichier">${echapper(f.statut)}</span><span class="chemin" title="${echapper(f.chemin)}">${echapper(f.chemin)}</span>
-      <span class="plus">+${f.ajouts}</span><span class="moins">−${f.suppressions}</span></summary>
-      <pre class="patch">${lignesPatch}${f.coupe ? '<span class="coupe">… diff coupé</span>' : ""}</pre>`;
+    const coupure = f.chemin.lastIndexOf("/") + 1;
+    d.innerHTML = `<summary>${icone("chevron")}<span class="chemin" title="${echapper(f.chemin)}"><b>${echapper(f.chemin.slice(coupure))}</b><span>${echapper(f.chemin.slice(0, Math.max(0, coupure - 1)))}</span></span>
+      ${f.statut === "modifié" ? "" : `<span class="marque-statut">${echapper(f.statut)}</span>`}
+      <span class="plus">+${f.ajouts}</span><span class="moins">−${f.suppressions}</span></summary>`;
+    // Le diff n'est dessiné qu'à l'ouverture : un gros changement ne ralentit pas la page.
+    const dessiner = () => { if (d.open && !$(".patch", d)) d.insertAdjacentHTML("beforeend", patchHtml(f)); };
+    d.addEventListener("toggle", dessiner);
+    dessiner();
     liste.appendChild(d);
   });
+}
+// Le diff : numéros de ligne, fond vert ou rouge, et le code coloré selon le langage du fichier.
+function patchHtml(f) {
+  if (!f.patch) return '<div class="patch"><div><span class="coupe">Pas d\'aperçu : fichier binaire, vide ou trop gros.</span></div></div>';
+  const langue = Couleur.langueDe(f.chemin);
+  let avant = 1, apres = 1;
+  const lignes = f.patch.split("\n").map((l) => {
+    const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/);
+    if (h) { avant = Number(h[1]); apres = Number(h[2]); return `<span class="h">ligne ${apres}${h[3] ? ` : ${echapper(h[3])}` : ""}</span>`; }
+    if (l.startsWith("\\")) return "";
+    const signe = l[0], code = Couleur.ligne(l.slice(1), langue);
+    if (signe === "+") return `<span class="a" data-n="${apres++}">+${code}</span>`;
+    if (signe === "-") return `<span class="r" data-n="${avant++}">-${code}</span>`;
+    avant++;
+    return `<span data-n="${apres++}"> ${code}</span>`;
+  });
+  return `<div class="patch" tabindex="0" role="region" aria-label="Diff de ${echapper(f.chemin)}"><div>${lignes.join("")}${f.coupe ? '<span class="coupe">La suite est coupée : le fichier change trop.</span>' : ""}</div></div>`;
 }
 const rafraichirChangementsBientot = plusTard(rafraichirChangements, 1200);
 
@@ -755,15 +841,15 @@ function remplirSimulateur() {
   sel.innerHTML = noms.map((n) => `<option value="${echapper(n)}">${echapper(n)}</option>`).join("");
   sel.value = noms.includes(avant) ? avant : noms.includes("git") ? "git" : "principal";
 }
-const ISSUES = { passe: "PASSE", refus: "REFUSÉ", accord: "TON ACCORD" };
+const ISSUES = { passe: "Passe", refus: "Refusée", accord: "Attend ton accord" };
 async function simuler() {
   const commande = $("#sim-commande").value.trim();
   const zone = $("#verdict");
   if (!commande) { zone.className = "verdict"; zone.textContent = "Tape une commande."; return; }
   try {
     const r = await api("POST", "/api/garde", { commande, agent: $("#sim-agent").value || "principal", depot: etat.courant });
-    zone.className = `verdict ${r.issue}`;
-    zone.innerHTML = `<b>${ISSUES[r.issue]}</b>${echapper(r.raison)}${r.branche ? `<div class="mono discret petit">sur ⎇ ${echapper(r.branche)}</div>` : ""}`;
+    zone.className = `verdict ${r.issue === "accord" ? "accord-requis" : r.issue}`;
+    zone.innerHTML = `<b>${ISSUES[r.issue]}</b>${echapper(r.raison)}`;
   } catch (err) {
     zone.className = "verdict refus";
     zone.textContent = err.message;
@@ -776,7 +862,7 @@ async function voirClaude() {
   if (!etat.courant) return;
   try {
     const r = await api("GET", `/api/claude-md?depot=${encodeURIComponent(etat.courant)}`);
-    $("#titre-claude").textContent = `CLAUDE.md · ${etat.courant}`;
+    $("#titre-claude").textContent = `CLAUDE.md de ${etat.courant}`;
     $("#contenu-claude").textContent = r.contenu ?? "Ce dépôt n'a pas de CLAUDE.md. Les agents suivent seulement tes règles générales.";
     $("#dialogue-claude").showModal();
   } catch (err) {
@@ -822,7 +908,6 @@ function vueCentre(nom) {
   $("#vue-historique").hidden = nom !== "historique";
   Scene.visible(nom === "forge");
   if (nom === "forge") {
-    $("#vif-forge").hidden = true;
     const vue = $("#vue-forge");
     vue.scrollLeft = (vue.scrollWidth - vue.clientWidth) / 2; // sur mobile : centré sur le foyer
   }
@@ -830,12 +915,12 @@ function vueCentre(nom) {
   if (nom === "fil") defiler();
 }
 
-const videGraphe = (titre, texte) => `<li class="vide-soigne"><span class="pictogramme"><span class="enclume" aria-hidden="true"></span></span><h3>${titre}</h3><p>${texte}</p></li>`;
+const videGraphe = (titre, texte) => `<li class="vide"><h3>${titre}</h3><p>${echapper(texte)}</p></li>`;
 const LARGEURS_SQUELETTE = [60, 45, 70, 35, 55, 65, 40];
 async function chargerHistorique() {
   const graphe = $("#graphe");
   if (!etat.courant) {
-    $("#resume-historique").textContent = "–";
+    $("#resume-historique").textContent = "";
     graphe.dataset.depot = "";
     graphe.innerHTML = videGraphe("Aucun dépôt choisi", "Choisis un dépôt dans la colonne de gauche pour voir ses commits et ses branches.");
     return;
@@ -851,12 +936,12 @@ async function chargerHistorique() {
     const d = await api("GET", `/api/historique?depot=${encodeURIComponent(depot)}&tout=${tout}`);
     if (depot !== etat.courant) return;
     if (!d.commits.length) {
-      $("#resume-historique").textContent = `Aucun commit · ⎇ ${d.branche}`;
+      $("#resume-historique").textContent = "";
       graphe.innerHTML = videGraphe("Aucun commit pour l'instant", "Le premier commit d'un agent ou le tien apparaîtra ici, avec ses branches.");
       return;
     }
     const branches = new Set(d.commits.flatMap((c) => c.refs.filter((r) => r.genre !== "etiquette").map((r) => r.nom)));
-    $("#resume-historique").textContent = `${d.commits.length}${d.complet ? "" : "+"} commits · ${branches.size} branche${branches.size > 1 ? "s" : ""} · ⎇ ${d.branche}`;
+    $("#resume-historique").textContent = `${d.complet ? "" : "Les "}${d.commits.length} ${d.complet ? "" : "derniers "}commits, ${branches.size} branche${branches.size > 1 ? "s" : ""}`;
     Graphe.rendre($("#graphe"), d, { ilYa, ouvrir: ouvrirCommit });
   } catch (err) {
     if (depot !== etat.courant) return;
@@ -882,24 +967,24 @@ function afficherSynchro() {
   const s = etat.synchro, d = s.donnees;
   const compteur = $("#synchro-compteur"), detail = $("#synchro-detail"), message = $("#synchro-message");
   const pull = $("#synchro-pull"), push = $("#synchro-push"), rafraichir = $("#synchro-rafraichir");
-  const voyant = '<span class="voyant-synchro" aria-hidden="true"></span>';
+  const voyant = '<span class="vif" aria-hidden="true"></span>';
   const enLigne = !!(d && d.distant && d.branche && d.amont);
   const aPousser = !!(d && d.distant && d.branche && (!d.amont || d.avance > 0));
   const aTirer = enLigne && d.retard > 0;
 
   if (!etat.courant) compteur.textContent = "Choisis un dépôt.";
-  else if (!d) compteur.innerHTML = s.chargement ? `${voyant}<span class="discret">Interrogation de GitHub…</span>` : '<span class="discret">–</span>';
+  else if (!d) compteur.innerHTML = s.chargement ? `${voyant}<span class="discret">Interrogation de GitHub…</span>` : "";
   else if (!d.distant) compteur.innerHTML = '<span class="discret">Pas de dépôt distant</span>';
   else if (!d.branche) compteur.innerHTML = '<span class="discret">HEAD détachée : rien à synchroniser</span>';
-  else if (!d.amont) compteur.innerHTML = '<span class="sens a-faire">↑ Pas encore en ligne</span>';
-  else if (!d.avance && !d.retard) compteur.innerHTML = '<span class="sens a-jour">✓ À jour</span>';
-  else compteur.innerHTML = `<span class="sens${d.avance ? " a-faire" : " zero"}">↑ <b>${d.avance}</b> en avance</span><span class="sep" aria-hidden="true">·</span><span class="sens${d.retard ? " a-faire" : " zero"}">↓ <b>${d.retard}</b> en retard</span>`;
+  else if (!d.amont) compteur.innerHTML = '<span class="sens">Branche pas encore en ligne</span>';
+  else if (!d.avance && !d.retard) compteur.innerHTML = `<span class="sens a-jour">${icone("coche")}À jour avec GitHub</span>`;
+  else compteur.innerHTML = [d.avance && `<span class="sens">${icone("envoyer")}${d.avance} ${pluriel(d.avance, "commit")} à envoyer</span>`, d.retard && `<span class="sens">${icone("recevoir")}${d.retard} ${pluriel(d.retard, "commit")} à récupérer</span>`].filter(Boolean).join("");
 
   const morceaux = [];
-  if (d?.branche) morceaux.push(`⎇ ${echapper(d.branche)}${d.amont ? ` → ${echapper(d.amont)}` : ""}`);
-  if (s.chargement && d) morceaux.push(`${voyant}fetch en cours…`);
-  else if (d && d.distant && !d.fetch && d.erreur) morceaux.push(`<span title="${echapper(d.erreur)}">fetch échoué : compteurs locaux, peut-être en retard</span>`);
-  detail.innerHTML = morceaux.join(" · ");
+  if (d?.branche) morceaux.push(`${echapper(d.branche)}${d.amont ? ` suit ${echapper(d.amont)}` : ""}`);
+  if (s.chargement && d) morceaux.push("vérification en cours");
+  else if (d && d.distant && !d.fetch && d.erreur) morceaux.push(`<span title="${echapper(d.erreur)}">GitHub injoignable, chiffres peut-être en retard</span>`);
+  detail.innerHTML = morceaux.join(", ");
 
   if (s.message) {
     message.hidden = false;
@@ -915,8 +1000,8 @@ function afficherSynchro() {
   push.disabled = occupe || sansDistant || !aPousser;
   pull.classList.toggle("a-faire", aTirer);
   push.classList.toggle("a-faire", aPousser);
-  pull.innerHTML = s.action === "pull" ? `${voyant}Pull…` : "↓ Pull";
-  push.innerHTML = s.action === "push" ? `${voyant}Push…` : "↑ Push";
+  pull.innerHTML = s.action === "pull" ? "Pull…" : `${icone("recevoir")}Pull`;
+  push.innerHTML = s.action === "push" ? "Push…" : `${icone("envoyer")}Push`;
   pull.setAttribute("aria-busy", String(s.action === "pull"));
   push.setAttribute("aria-busy", String(s.action === "push"));
   const attente = etat.travail ? "Attends que l'atelier ait fini." : "";
@@ -995,7 +1080,7 @@ function elementsPalette() {
     { genre: "vue", nom: "La forge", detail: "l'équipe au travail", faire: () => vueCentre("forge") },
     { genre: "vue", nom: "Historique git", detail: "graphe des branches", faire: () => vueCentre("historique"), si: () => etat.courant },
   ].filter((a) => !a.si || a.si());
-  const depots = etat.depots.map((d) => ({ genre: "dépôt", nom: d.id, detail: `⎇ ${d.branche}`, faire: () => choisir(d.id) }));
+  const depots = etat.depots.map((d) => ({ genre: "dépôt", nom: d.id, detail: d.branche, faire: () => choisir(d.id) }));
   const agents = etat.equipe.map((m) => ({ genre: "agent", nom: m.nom, detail: m.description, faire: () => ouvrirEditeur(m) }));
   return [...depots, ...agents, ...actions];
 }
@@ -1009,7 +1094,7 @@ function afficherPalette() {
     const li = document.createElement("li");
     li.setAttribute("role", "option");
     li.setAttribute("aria-selected", String(i === paletteChoix));
-    li.innerHTML = `<span class="genre">${x.genre}</span><span>${echapper(x.nom)}</span><span class="detail">${echapper(x.detail || "")}</span>`;
+    li.innerHTML = `<span>${echapper(x.nom)}</span><span class="detail">${echapper(x.detail || "")}</span><span class="genre">${x.genre}</span>`;
     li.addEventListener("click", () => { $("#palette").close(); x.faire(); });
     liste.appendChild(li);
   });
@@ -1034,22 +1119,23 @@ function statut(texte, travail = false) {
 function debutTravail() {
   etat.travail = true;
   Scene.travail(true);
-  $("#vif-forge").hidden = etat.vueCentre === "forge";
   $("#stop").hidden = false;
-  $("#envoyer").disabled = true;
-  statut("l'atelier travaille…", true);
+  $("#saisie").classList.add("occupee"); // les réglages ne changent rien à un échange déjà lancé
+  $("#envoyer").hidden = true; // pendant le travail, « Arrêter » prend sa place
+  statut("l'atelier travaille", true);
   marquer("principal", true);
   afficherSynchro();
 }
 function finTravail() {
   etat.travail = false;
   Scene.travail(false);
-  $("#vif-forge").hidden = true;
   etat.actifs.clear();
   const ouvert = etat.ws && etat.ws.readyState === WebSocket.OPEN;
-  $("#stop").hidden = true;
+  $("#stop").hidden = $("#estimation").hidden = true;
+  $("#saisie").classList.remove("occupee");
+  $("#envoyer").hidden = false;
   $("#envoyer").disabled = !ouvert;
-  statut(ouvert ? "prêt" : "déconnecté");
+  statut("");
   afficherEquipe();
   afficherSynchro();
 }
@@ -1062,6 +1148,8 @@ async function choisir(id) {
   fermerTiroirs();
   etat.travail = false;
   $("#stop").hidden = true;
+  $("#saisie").classList.remove("occupee");
+  $("#envoyer").hidden = false;
   majEnteteDepot();
   afficherDepots();
   ["#voir-claude", "#voir-changements", "#nouvelle"].forEach((s) => { $(s).disabled = false; });
@@ -1078,12 +1166,12 @@ async function choisir(id) {
 }
 
 function connecter(id) {
-  statut("connexion…");
+  statut("connexion");
   const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?depot=${encodeURIComponent(id)}`);
   etat.ws = ws;
   ws.onopen = () => {
-    $(".pastille").classList.remove("coupee");
-    statut("prêt");
+    $("#hors-ligne").hidden = true;
+    statut("");
     $("#texte").disabled = false;
     $("#envoyer").disabled = etat.travail;
     if (!matchMedia("(max-width: 760px)").matches) $("#texte").focus();
@@ -1091,8 +1179,8 @@ function connecter(id) {
   ws.onmessage = (m) => recevoir(JSON.parse(m.data));
   ws.onclose = () => {
     if (etat.ws !== ws) return;
-    $(".pastille").classList.add("coupee");
-    statut("connexion perdue, nouvel essai…");
+    $("#hors-ligne").hidden = false;
+    statut("connexion perdue, nouvel essai");
     $("#texte").disabled = true;
     $("#envoyer").disabled = true;
     setTimeout(() => { if (etat.ws === ws && etat.courant === id) connecter(id); }, 2000);
@@ -1120,7 +1208,7 @@ async function rafraichirEtat() {
   const d = await api("GET", `/api/etat${parametre}`);
   Object.assign(etat, { depots: d.depots, equipe: d.equipe, outils: d.outils, modeles: d.modeles, racine: d.racine, charge: true, erreurServeur: false });
   for (const u of d.usage) etat.usage.set(u.fenetre, u);
-  $("#version").textContent = `v${d.version}`;
+  $("#version").textContent = d.version;
   afficherDepots();
   afficherEquipe();
   afficherUsage();
@@ -1134,7 +1222,7 @@ for (const id of ["modele", "effort"]) {
   const choix = $(`#${id}`);
   const garde = localStorage.getItem(`forge-${id}`);
   if (garde && [...choix.options].some((o) => o.value === garde)) choix.value = garde;
-  choix.addEventListener("change", () => localStorage.setItem(`forge-${id}`, choix.value));
+  choix.addEventListener("change", () => { localStorage.setItem(`forge-${id}`, choix.value); afficherEquipe(); });
 }
 $("#texte").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) envoyer(e); });
 $("#stop").addEventListener("click", () => etat.ws?.send(JSON.stringify({ type: "stop" })));
@@ -1151,7 +1239,6 @@ const basculerReglages = (ouvert) => {
   $("#ouvrir-reglages").setAttribute("aria-expanded", String(ouvert));
 };
 $("#ouvrir-reglages").addEventListener("click", () => basculerReglages(!$("#reglages").classList.contains("ouvert")));
-if (location.host) $("#hote").textContent = location.host;
 for (const id of ["plan-seul", "plafond"]) $(`#${id}`).addEventListener("change", majPointReglages);
 $("#theme").addEventListener("click", themeSuivant);
 $("#voir-claude").addEventListener("click", voirClaude);
@@ -1171,7 +1258,6 @@ $("#sim-commande").addEventListener("input", simulerBientot);
 $("#sim-agent").addEventListener("change", simuler);
 $("#ouvrir-palette").addEventListener("click", ouvrirPalette);
 $$("#vues-onglets .onglet").forEach((b) => b.addEventListener("click", () => vueCentre(b.dataset.vueCentre)));
-$("#rafraichir-historique").addEventListener("click", chargerHistorique);
 $("#synchro-rafraichir").addEventListener("click", rafraichirGit);
 $("#synchro-pull").addEventListener("click", () => actionSynchro("pull"));
 $("#synchro-push").addEventListener("click", () => actionSynchro("push"));
@@ -1190,12 +1276,13 @@ document.addEventListener("keydown", (e) => {
     if ($("#reglages").classList.contains("ouvert")) { basculerReglages(false); $("#ouvrir-reglages").focus(); }
   }
 });
-matchMedia("(max-width: 1180px)").addEventListener("change", () => { fermerTiroirs(); majBoutonChangements(); });
+matchMedia("(max-width: 1240px)").addEventListener("change", () => { fermerTiroirs(); majBoutonChangements(); });
 setInterval(afficherUsage, 60_000); // les comptes à rebours avancent
 setInterval(() => { if (!document.hidden) rafraichirEtat().catch(() => {}); }, 30_000);
 
 // ——— Démarrage ———
 Scene.init($("#toile"), $("#calque"));
+$$("[data-portrait]").forEach((i) => { i.src = Scene.portrait(i.dataset.portrait); });
 Scene.cout = (nom) => dollars(etat.compteurs?.parAgent[nom]?.cout || 0);
 appliquerTheme(document.documentElement.dataset.theme || "auto");
 if (localStorage.getItem("forge-droite") === "0") document.body.classList.add("sans-droite");

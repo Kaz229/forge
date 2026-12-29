@@ -37,7 +37,7 @@ Consignes de l'agent.
 - **Historique git** : le graphe des branches et le détail de chaque commit.
 - **⌘K** : aller à un dépôt, un agent ou une action.
 
-- **⋯** (en-tête) : règles du projet (`CLAUDE.md`), thème, nouvelle conversation (avec confirmation).
+- **Plus d'actions** (trois points, en haut) : règles du projet (`CLAUDE.md`), thème, nouvelle conversation (avec confirmation).
 
 Les fils de discussion, les sessions Claude et l'usage sont gardés dans `data/` (ignoré par git).
 

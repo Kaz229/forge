@@ -120,3 +120,16 @@ def test_identifiant_de_depot_ne_sort_pas_de_la_racine(client, tmp_path):
     creer_depot(tmp_path / "hors-racine")
     for depot in ["../hors-racine", "", "/etc", "alpha/../../hors-racine"]:
         assert client.get("/api/changements", params={"depot": depot}).status_code == 404
+
+
+def test_chaque_evenement_porte_son_heure(client, tmp_path):
+    import asyncio
+    import time
+
+    creer_depot(tmp_path / "depots" / "alpha")
+    salle = serveur._salle("alpha")
+    original = {"type": "retour", "agent": "codeur", "erreur": False}
+    asyncio.run(salle.diffuser(original))
+    (garde,) = salle.journal.evenements
+    assert abs(garde["heure"] - time.time()) < 5
+    assert "heure" not in original

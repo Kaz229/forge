@@ -245,12 +245,58 @@ const Scene = (() => {
   }
 
   // ——— Personnages ———
-  function creerAgent(nom, i, poste) {
+  // L'équipe livrée a des têtes choisies, pour qu'on les distingue en petit ; les autres sont tirées de leur nom.
+  const APPARENCES = {
+    principal: { peau: "#e8b58e", cheveux: "#c4501f", tunique: "#4a3a34", coiffe: "barbe" },
+    codeur: { peau: "#f0c9a5", cheveux: "#e0b04a", tunique: "#4f7fb0", coiffe: "bandeau" },
+    design: { peau: "#9c6644", cheveux: "#1d1d22", tunique: "#9a62b8", coiffe: "beret" },
+    explorateur: { peau: "#c98e64", cheveux: "#4a2c18", tunique: "#4f9a72", coiffe: "chapeau" },
+    git: { peau: "#e8b58e", cheveux: "#7d8794", tunique: "#5c6672", coiffe: "casque" },
+    relecteur: { peau: "#f0c9a5", cheveux: "#e6e0d2", tunique: "#a8475a", coiffe: "lunettes" },
+    testeur: { peau: "#7a4a2e", cheveux: "#2b1b12", tunique: "#c79a2e", coiffe: "visiere" },
+  };
+  function apparence(nom) {
+    if (APPARENCES[nom]) return APPARENCES[nom];
     const h = hachage(nom);
     const pal = (liste, k) => liste[Math.abs(h >> k) % liste.length];
+    return { peau: pal(C.peau, 1), cheveux: pal(C.cheveux, 3), tunique: pal(C.tuniques, 5), coiffe: "" };
+  }
+  // Détails de la tête, en [x, y, largeur, hauteur, couleur] sur la grille 12 × 20 du corps.
+  const COIFFES = {
+    barbe: [[4, 6, 5, 2, "#b5451b"], [5, 8, 3, 1, "#8f3413"]],
+    bandeau: [[2, 2, 8, 1, "#c2381b"]],
+    beret: [[2, 0, 8, 2, "#c2381b"], [1, 1, 3, 1, "#c2381b"]],
+    chapeau: [[1, 2, 10, 1, "#8a6a43"], [3, 0, 6, 2, "#a5814f"]],
+    casque: [[2, 0, 8, 3, "#8f99a6"], [2, 0, 8, 1, "#c3cbd4"], [2, 3, 2, 3, "#6d7179"]],
+    lunettes: [[5, 4, 2, 1, "#3a3d43"], [7, 4, 3, 1, "#6ea3c9"]],
+    visiere: [[4, 3, 6, 2, "#ffb347"], [2, 3, 2, 1, "#3a3d43"]],
+  };
+  function dessinerCoiffe(coiffe, x, y, sens) {
+    for (const [i, j, l, h, c] of COIFFES[coiffe] || []) r(sens > 0 ? x + i : x + 12 - i - l, y + j, l, h, c);
+  }
+
+  // Le portrait d'un agent (tête et épaules, 14 × 13 pixels) en image, réutilisé dans toute l'interface.
+  const portraits = new Map();
+  function portrait(nom) {
+    if (portraits.has(nom)) return portraits.get(nom);
+    const petite = document.createElement("canvas");
+    petite.width = 14; petite.height = 13;
+    const sauve = ctx;
+    ctx = petite.getContext("2d");
+    const a = apparence(nom);
+    const couleurs = couleursDe(a);
+    for (const contour of [true, false]) sprite(CORPS.slice(0, 12), 1, 1, 1, couleurs, contour);
+    dessinerCoiffe(a.coiffe, 1, 1, 1);
+    ctx = sauve;
+    const url = petite.toDataURL();
+    portraits.set(nom, url);
+    return url;
+  }
+
+  function creerAgent(nom, i, poste) {
+    const h = hachage(nom);
     return {
-      nom, poste, x: poste.x, y: poste.y, cibleX: poste.x,
-      peau: pal(C.peau, 1), cheveux: pal(C.cheveux, 3), tunique: nom === "principal" ? "#8a3a1a" : pal(C.tuniques, 5),
+      nom, poste, x: poste.x, y: poste.y, cibleX: poste.x, ...apparence(nom),
       tablier: nom === "principal" || poste.meuble === "enclume",
       actif: 0, regard: 1, bulle: null, action: "", cout: 0, etat: "au repos",
       decalage: (h >>> 0) % 37,
@@ -299,15 +345,17 @@ const Scene = (() => {
     });
   }
 
+  const couleursDe = (a) => ({
+    H: a.cheveux, S: a.peau, s: assombrir(a.peau, 0.8), E: "#1a1210",
+    T: a.tunique, t: assombrir(a.tunique, 0.72), A: "#6b5240", B: "#2e1f16", P: "#2f2a33", K: "#1c1512",
+  });
+
   function dessinerAgent(a) {
     const travail = a.actif > 0;
     const t = image + a.decalage;
     const souffle = travail ? 0 : (Math.floor(t / 12) % 2);
     const x = Math.round(a.x) - 6, y = Math.round(a.y) - 20;
-    const couleurs = {
-      H: a.cheveux, S: a.peau, s: assombrir(a.peau, 0.8), E: "#1a1210",
-      T: a.tunique, t: assombrir(a.tunique, 0.72), A: "#6b5240", B: "#2e1f16", P: "#2f2a33", K: "#1c1512",
-    };
+    const couleurs = couleursDe(a);
     const corps = a.tablier ? CORPS.map((l, j) => (j >= 9 && j <= 15 ? l.slice(0, 4) + "AAAA" + l.slice(8) : l)) : CORPS;
     const jambes = JAMBES[a.marche ? Math.floor(t / 2) % 2 : 0];
     // ombre au sol
@@ -317,8 +365,9 @@ const Scene = (() => {
       sprite(jambes, x, y + 16, a.regard, couleurs, contour);
       sprite(corps, x, y + souffle, a.regard, couleurs, contour);
     }
+    dessinerCoiffe(a.coiffe, x, y + souffle, a.regard);
     // clignement
-    if ((t % 80) < 2) r(a.regard > 0 ? x + 7 : x + 4, y + 4 + souffle, 1, 1, a.peau);
+    if ((t % 80) < 2 && !["lunettes", "visiere"].includes(a.coiffe)) r(a.regard > 0 ? x + 7 : x + 4, y + 4 + souffle, 1, 1, a.peau);
     // geste de travail
     const devant = a.regard > 0 ? x + 11 : x - 1;
     if (travail && a.poste.meuble === "enclume") {
@@ -421,7 +470,7 @@ const Scene = (() => {
     el.innerHTML = `<b>${a.nom}</b><span class="etat-fiche ${a.actif > 0 ? "actif" : ""}">${a.etat}</span>
       <p>${m ? m.description.replace(/[<>&]/g, "") : "Reçoit ta demande, la découpe et la répartit."}</p>
       <dl><dt>Coût</dt><dd>${Scene.cout(a.nom)}</dd><dt>Dernière action</dt><dd>${(a.action || "–").replace(/[<>&]/g, "")}</dd></dl>
-      <button type="button" class="pilule">Fermer</button>`;
+      <button type="button" class="bouton">Fermer</button>`;
     el.querySelector("button").addEventListener("click", () => { el.remove(); ficheOuverte = null; });
     calque.appendChild(el);
     placer(el, Math.min(Math.max(a.x, 70), L - 70), Math.max(a.y - 30, 60));
@@ -484,6 +533,7 @@ const Scene = (() => {
   }
 
   return {
+    portrait,
     membres: [],
     cout: () => "–",
 

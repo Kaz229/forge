@@ -28,8 +28,7 @@ const Graphe = (() => {
   }
 
   function etiquette(ref) {
-    const genres = { tete: "✓ ", locale: "", distante: "", etiquette: "◆ ", detachee: "" };
-    return `<span class="ref ref-${ref.genre}" title="${ref.genre === "distante" ? "branche distante" : ref.genre === "etiquette" ? "étiquette" : "branche locale"}">${genres[ref.genre] || ""}${echapper(ref.nom)}</span>`;
+    return `<span class="ref ref-${ref.genre}" title="${ref.genre === "distante" ? "branche distante" : ref.genre === "etiquette" ? "étiquette" : "branche locale"}">${ref.genre === "etiquette" ? icone("etiquette") : ref.genre === "tete" ? icone("coche") : ""}${echapper(ref.nom)}</span>`;
   }
 
   function sujet(texte) {
@@ -49,7 +48,7 @@ const Graphe = (() => {
       li.innerHTML = `<button type="button" class="ligne-commit" aria-expanded="false">
           <span class="cadre-voies">${svg(c, largeur, tete)}</span>
           <span class="texte-commit">${c.refs.map(etiquette).join("")}<span class="sujet">${sujet(c.sujet)}</span></span>
-          <span class="meta-commit mono" title="${echapper(c.auteur)} · ${new Date(c.date * 1000).toLocaleString("fr-FR")}">${echapper(c.court)} · ${ilYa(c.date).replace("il y a ", "")}</span>
+          <span class="meta-commit" title="${echapper(c.auteur)} · ${new Date(c.date * 1000).toLocaleString("fr-FR")}">${ilYa(c.date).replace("il y a ", "")}</span>
         </button>`;
       li.querySelector("button").addEventListener("click", () => ouvrir(li, c));
       liste.appendChild(li);
@@ -64,7 +63,7 @@ const Graphe = (() => {
     const colonnes = [...new Set(c.bas.map(([, j]) => j))];
     const voies = `<svg class="voies-continues" width="${MARGE * 2 + PAS * 12}" height="100%" aria-hidden="true">${colonnes.map((j) => `<line x1="${x(j)}" y1="0" x2="${x(j)}" y2="100%" stroke="${couleur(j)}"/>`).join("")}</svg>`;
     el.innerHTML = voies + `<pre class="message-commit">${echapper(d.message)}</pre>
-      <p class="mono discret petit">${echapper(c.hash)} · ${echapper(c.auteur)} · ${new Date(c.date * 1000).toLocaleString("fr-FR")}</p>
+      <p class="discret petit">${echapper(c.auteur)}, ${new Date(c.date * 1000).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" })}, <code>${echapper(c.court)}</code></p>
       <ul class="fichiers-commit">${d.fichiers.slice(0, 25).map((f) => `<li><span class="chemin">${echapper(f.chemin)}</span><span class="plus">+${f.ajouts}</span><span class="moins">−${f.suppressions}</span></li>`).join("")}${d.fichiers.length > 25 ? `<li class="discret">… et ${d.fichiers.length - 25} autres fichiers</li>` : ""}</ul>`;
     li.appendChild(el);
   }
