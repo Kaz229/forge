@@ -172,6 +172,9 @@
     <div class="panneau" id="p-equipe" hidden>
       <ul id="liste-equipe"></ul>
       <button type="button" class="bouton" id="ajouter-agent"><span data-icone="plus"></span>Ajouter un agent</button>
+      <h3>Règles de design</h3>
+      <p class="aide">Tous les agents suivent les mêmes règles, dans tous les dépôts. La charte d'un dépôt, son fichier <code>DESIGN.md</code>, passe avant.</p>
+      <div class="deux-boutons"><button type="button" class="bouton" id="regles-communes">Règles communes</button><button type="button" class="bouton" id="charte-projet">Charte de ce dépôt</button></div>
     </div>
 
     <div class="panneau" id="p-retours" hidden>
@@ -321,6 +324,22 @@
   <div class="actions-form"><span class="espace"></span>
     <button type="button" class="bouton" data-fermer-dialogue autofocus>Annuler</button>
     <button type="button" class="bouton danger-plein" id="confirmer-effacer">Effacer</button></div>
+</dialog>
+
+<!-- ════════ Règles de design ════════ -->
+<dialog id="dialogue-design" aria-labelledby="titre-design">
+  <form id="form-design" method="dialog">
+    <h2 id="titre-design"></h2>
+    <p id="aide-design" class="discret petit"></p>
+    <textarea id="texte-design" rows="20" spellcheck="false" aria-labelledby="titre-design"></textarea>
+    <p id="erreur-design" class="erreur-form" role="alert" hidden></p>
+    <div class="actions-form">
+      <button type="button" class="bouton" id="demander-charte">Demander à l'agent design</button>
+      <span class="espace"></span>
+      <button type="button" class="bouton" data-fermer-dialogue>Annuler</button>
+      <button type="submit" class="bouton-braise">Enregistrer</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- ════════ CLAUDE.md ════════ -->

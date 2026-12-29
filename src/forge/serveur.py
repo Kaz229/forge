@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__, equipe, reglages, synchro
 from .atelier import Atelier
-from .depots import RACINE_PAR_DEFAUT, branche_courante, changements, detail_commit, historique_git, lire_claude_md, nouveau_depot, racine, trouver_depots
+from .depots import RACINE_PAR_DEFAUT, branche_courante, changements, detail_commit, ecrire_charte, historique_git, lire_charte, lire_claude_md, nouveau_depot, racine, trouver_depots
 from .garde import verifier_commande
 from .historique import Journal, Sessions, dossier_donnees, resume_donnees
 
@@ -285,6 +285,30 @@ def simuler_garde(donnees: dict) -> dict:
 
 
 # ——— Gestion de l'équipe ———
+@app.get("/api/design")
+def voir_design(depot: str | None = None) -> dict:
+    """Les règles communes à tous les agents, et la charte du dépôt (null s'il n'en a pas)."""
+    return {"communes": equipe.lire_regles(), "projet": lire_charte(_chemin(depot)) if depot else None}
+
+
+@app.put("/api/design")
+async def changer_design(donnees: dict) -> dict:
+    depot, texte = donnees.get("depot"), donnees.get("texte")
+    if donnees.get("portee") not in ("communes", "projet") or not isinstance(texte, str):
+        raise HTTPException(422, "Demande incomplète.")
+    try:
+        if donnees["portee"] == "communes":
+            equipe.enregistrer_regles(texte)
+            await _equipe_changee(depot)  # chaque atelier les reprend à sa prochaine demande
+        elif depot in salles and salles[depot].travaille:
+            raise HTTPException(409, "Des agents travaillent sur ce dépôt : attends qu'ils aient fini.")
+        else:
+            ecrire_charte(_chemin(str(depot or "")), texte)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    return voir_design(depot)
+
+
 async def _equipe_changee(depot: str | None) -> list[dict]:
     for salle in salles.values():
         await salle.atelier.recharger(equipe.charger_equipe(depot=salle.depot))

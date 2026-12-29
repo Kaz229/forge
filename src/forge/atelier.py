@@ -32,7 +32,7 @@ from claude_agent_sdk import (
 
 from . import reglages
 from .depots import branche_courante, racine
-from .equipe import OUTILS_CONNUS, Membre
+from .equipe import OUTILS_CONNUS, Membre, bloc_regles
 from .garde import verifier_commande
 from .points import creer_point, oublier_points, revenir
 
@@ -383,14 +383,15 @@ class Atelier:
     # ——— Session ———
     def options(self) -> ClaudeAgentOptions:
         equipe = "\n".join(f"- {m.nom} : {m.description}" for m in self.equipe) or "- (aucun agent)"
+        regles = bloc_regles()
         return ClaudeAgentOptions(
             cwd=str(self.chemin),
-            system_prompt=CONSIGNES_PRINCIPAL.format(equipe=equipe, racine=racine()),
+            system_prompt=f"{CONSIGNES_PRINCIPAL.format(equipe=equipe, racine=racine())}\n\n{regles}".strip(),
             model=self.modele,
             effort=self.effort,
             tools=OUTILS_SESSION,
             strict_mcp_config=True,  # pas de connecteurs personnels (Slack, Gmail…) : lourds, et sans rapport avec le code
-            agents={m.nom: m.definition() for m in self.equipe},
+            agents={m.nom: m.definition(regles) for m in self.equipe},
             mcp_servers={"forge": self._serveur_forge()},
             permission_mode="acceptEdits",
             can_use_tool=self._autoriser,

@@ -14,6 +14,8 @@ Tout se règle dans **Paramètres** (en bas à gauche, ou ⌘,). Au lancement, o
 
 ## Agents
 
+Tous les agents suivent les règles de design de `agents/regles/design.md` ; le `DESIGN.md` d'un dépôt passe avant (les deux se modifient dans l'onglet Équipe).
+
 Depuis l'app : cliquer sur un agent pour le modifier, ou sur « + agent ». Un agent est commun à tous les dépôts (`agents/<nom>.md`) ou propre à un dépôt (`agents/projets/<dépôt>/<nom>.md`) :
 
 ```markdown

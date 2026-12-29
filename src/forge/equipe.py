@@ -41,10 +41,11 @@ class Membre:
     modele: str | None
     portee: str = "commune"  # « commune » ou « projet »
 
-    def definition(self) -> AgentDefinition:
+    def definition(self, regles: str = "") -> AgentDefinition:
+        """L'agent pour le SDK, avec les règles communes à la suite de ses consignes."""
         return AgentDefinition(
             description=self.description,
-            prompt=self.consignes,
+            prompt=f"{self.consignes}\n\n{regles}".strip(),
             tools=self.outils,
             model=self.modele,
         )
@@ -72,6 +73,35 @@ class Membre:
 
 def dossier_agents() -> Path:
     return Path(os.environ.get("FORGE_AGENTS", DOSSIER_PAR_DEFAUT)).expanduser()
+
+
+# ——— Règles de design : les mêmes pour tous les agents ; la charte DESIGN.md d'un dépôt passe avant ———
+LONGUEUR_REGLES = 12_000  # elles pèsent sur chaque agent lancé
+
+
+def _fichier_regles() -> Path:
+    return dossier_agents() / "regles" / "design.md"
+
+
+def lire_regles() -> str:
+    try:
+        return _fichier_regles().read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def bloc_regles() -> str:
+    """Les règles, prêtes à suivre les consignes d'un agent."""
+    regles = lire_regles()
+    return f"# Règles de design communes\n\n{regles}" if regles else ""
+
+
+def enregistrer_regles(texte: str) -> None:
+    texte = texte.strip()
+    if len(texte) > LONGUEUR_REGLES:
+        raise ValueError(f"Trop long : {LONGUEUR_REGLES} caractères au plus, car chaque agent les relit.")
+    _fichier_regles().parent.mkdir(parents=True, exist_ok=True)
+    _fichier_regles().write_text(texte + "\n" if texte else "", encoding="utf-8")
 
 
 def dossier_projet(depot: str, base: Path | None = None) -> Path:
