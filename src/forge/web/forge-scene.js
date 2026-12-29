@@ -451,7 +451,8 @@ const Scene = (() => {
   }
 
   function tourner(t) {
-    if (!visible) { boucle = null; return; }
+    // Mouvement réduit : une image fixe, pas de boucle (même si la préférence change en cours de route).
+    if (!visible || MOUVEMENT_REDUIT.matches) { boucle = null; if (visible) dessiner(); return; }
     if (t - dernier > 1000 / 12) { dernier = t; dessiner(); }
     boucle = requestAnimationFrame(tourner);
   }
@@ -517,6 +518,7 @@ const Scene = (() => {
       for (const a of agents.values()) { a.actif = 0; a.etat = "au repos"; a.action = ""; a.bulle?.remove(); a.bulle = null; }
       feuCible = 0.35;
       majPlaques();
+      if (MOUVEMENT_REDUIT.matches && visible) dessiner();
     },
 
     actifs(carte) {
@@ -525,7 +527,7 @@ const Scene = (() => {
       relancer();
     },
 
-    travail(oui) { feuCible = oui ? 1 : 0.35; if (!oui) for (const a of agents.values()) { a.actif = 0; a.etat = "au repos"; } majPlaques(); },
+    travail(oui) { feuCible = oui ? 1 : 0.35; if (!oui) for (const a of agents.values()) { a.actif = 0; a.etat = "au repos"; } majPlaques(); relancer(); },
 
     visible(oui) {
       visible = oui;

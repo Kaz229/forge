@@ -2,7 +2,8 @@
 "use strict";
 
 const Graphe = (() => {
-  const PAS = 14, LIGNE = 30, MILIEU = LIGNE / 2, MARGE = 9;
+  // Au toucher, les lignes font 40 px (zone cliquable) ; la hauteur sert aussi au dessin des voies.
+  const PAS = 14, LIGNE = matchMedia("(max-width: 760px), (pointer: coarse)").matches ? 40 : 30, MILIEU = LIGNE / 2, MARGE = 9;
   const COULEURS = ["var(--braise)", "#d9b44a", "#5f9bd1", "#c96a8a", "#6fb77a", "#a68cd9", "#4fb3aa", "#c99a6a"];
   const couleur = (i) => COULEURS[i % COULEURS.length];
   const x = (i) => MARGE + i * PAS;
@@ -40,6 +41,7 @@ const Graphe = (() => {
     const largeur = MARGE * 2 + PAS * Math.max(1, ...donnees.commits.map((c) => Math.max(c.voie, ...c.haut.flat(), ...c.bas.flat()) + 1)) - PAS;
     liste.innerHTML = "";
     liste.style.setProperty("--largeur-voies", `${Math.min(largeur, 220)}px`);
+    liste.style.setProperty("--hauteur-ligne", `${LIGNE}px`);
     for (const c of donnees.commits) {
       const tete = c.refs.some((r) => r.genre === "tete" || r.genre === "detachee");
       const li = document.createElement("li");

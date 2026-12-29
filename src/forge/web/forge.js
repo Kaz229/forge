@@ -15,6 +15,7 @@ const etat = {
   vueCentre: "fil",
   synchro: { donnees: null, chargement: false, action: null, message: null, demande: 0 },
   signatureEquipe: "",
+  charge: false, erreurServeur: false, nbActifs: 0,
 };
 const OUTILS_ECRITURE = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const PROTEGEES = ["main", "master"];
@@ -37,7 +38,7 @@ function ilYa(secondes) {
 function dansCombien(secondes) {
   if (!secondes) return "";
   const d = secondes - Date.now() / 1000;
-  if (d <= 0) return "remise à zéro passée";
+  if (d <= 0) return "remise à zéro en cours";
   if (d < 3600) return `repart dans ${Math.ceil(d / 60)} min`;
   if (d < 86400) return `repart dans ${Math.floor(d / 3600)} h ${String(Math.floor((d % 3600) / 60)).padStart(2, "0")}`;
   return "repart " + new Date(secondes * 1000).toLocaleString("fr-FR", { weekday: "long", hour: "2-digit", minute: "2-digit" });
@@ -68,8 +69,9 @@ function appliquerTheme(theme) {
   if (!THEMES[theme]) theme = "auto";
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("forge-theme", theme);
-  $("#theme").title = `Thème : ${THEMES[theme]} (cliquer pour changer)`;
-  $("#theme").textContent = theme === "auto" ? "◐" : theme === "clair" ? "☀" : "☾";
+  $("#theme-libelle").textContent = `Thème : ${THEMES[theme]}`;
+  $("#theme").title = "Cliquer pour changer de thème";
+  $("#theme-icone").textContent = theme === "auto" ? "◐" : theme === "clair" ? "☀" : "☾";
 }
 function themeSuivant() {
   const ordre = Object.keys(THEMES);
@@ -78,16 +80,59 @@ function themeSuivant() {
 
 // ——— Tiroirs et panneau droit ———
 const ecranMoyen = () => matchMedia("(max-width: 1180px)").matches;
+let declencheurTiroir = null;
 function ouvrirTiroir(cote) {
+  declencheurTiroir = document.activeElement;
   document.body.classList.add(`tiroir-${cote}`);
   $("#voile").hidden = false;
+  // Tant qu'un tiroir est ouvert, le reste de la page n'est ni cliquable ni atteignable au clavier.
+  $("#centre").inert = true;
+  $(cote === "gauche" ? "#droite" : "#gauche").inert = true;
   majBoutonChangements();
+  requestAnimationFrame(() => $(`#${cote} .fermer-tiroir`)?.focus());
 }
 function fermerTiroirs() {
+  const etaitOuvert = document.body.classList.contains("tiroir-gauche") || document.body.classList.contains("tiroir-droite");
   document.body.classList.remove("tiroir-gauche", "tiroir-droite");
   $("#voile").hidden = true;
+  for (const id of ["#centre", "#gauche", "#droite"]) $(id).inert = false;
   majBoutonChangements();
+  if (etaitOuvert && declencheurTiroir?.isConnected) declencheurTiroir.focus();
+  declencheurTiroir = null;
 }
+
+// ——— Menu « … » (clavier : flèches, Début, Fin, Échap, Tab) ———
+const menuBouton = $("#menu-bouton"), menuBarre = $("#menu-barre");
+const elementsMenu = () => $$('[role="menuitem"]:not(:disabled)', menuBarre);
+function ouvrirMenu(dernier = false) {
+  menuBarre.hidden = false;
+  menuBouton.setAttribute("aria-expanded", "true");
+  const l = elementsMenu();
+  (dernier ? l[l.length - 1] : l[0])?.focus();
+}
+function fermerMenu(rendreFocus = false) {
+  if (menuBarre.hidden) return;
+  menuBarre.hidden = true;
+  menuBouton.setAttribute("aria-expanded", "false");
+  if (rendreFocus) menuBouton.focus();
+}
+menuBouton.addEventListener("click", () => (menuBarre.hidden ? ouvrirMenu() : fermerMenu()));
+menuBouton.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { e.preventDefault(); ouvrirMenu(); }
+  if (e.key === "ArrowUp") { e.preventDefault(); ouvrirMenu(true); }
+});
+menuBarre.addEventListener("keydown", (e) => {
+  const l = elementsMenu(), i = l.indexOf(document.activeElement);
+  const aller = (n) => { e.preventDefault(); l[(n + l.length) % l.length]?.focus(); };
+  if (e.key === "ArrowDown") aller(i + 1);
+  else if (e.key === "ArrowUp") aller(i - 1);
+  else if (e.key === "Home") aller(0);
+  else if (e.key === "End") aller(l.length - 1);
+  else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fermerMenu(true); }
+  else if (e.key === "Tab") fermerMenu();
+});
+menuBarre.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.hasAttribute("data-garder")) fermerMenu(); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".menu-barre")) fermerMenu(); });
 function montrerDroite(onglet) {
   if (onglet) choisirOnglet(onglet);
   if (ecranMoyen()) ouvrirTiroir("droite");
@@ -115,38 +160,63 @@ function choisirOnglet(nom) {
 }
 
 // ——— Dépôts ———
-function afficherDepots() {
-  const filtre = $("#filtre").value.trim().toLowerCase();
-  const liste = $("#liste-depots");
-  liste.innerHTML = "";
-  const visibles = etat.depots.filter((d) => !filtre || d.id.toLowerCase().includes(filtre));
-  for (const d of visibles) {
-    const li = document.createElement("li");
-    const modifs = d.modifs ? `<span class="modifs mono">${d.modifs} modif${d.modifs > 1 ? "s" : ""}</span>` : "";
-    li.innerHTML = `<button type="button" aria-current="${d.id === etat.courant}">
-      <span class="depot-nom">${d.travaille ? '<span class="forge-active" title="Des agents y travaillent"></span>' : ""}${echapper(d.id)}</span>${modifs}
-      <span class="depot-meta mono">${echapper(d.branche)} · ${ilYa(d.date_commit)}</span>
+const SEUIL_RECENT = 30 * 86400; // un dépôt est « récent » s'il a un commit de moins de 30 jours ou des fichiers modifiés
+const pluriel = (n, mot) => `${mot}${n > 1 ? "s" : ""}`;
+function nbAgentsAuTravail() { return [...etat.actifs.values()].filter((n) => n > 0).length; }
+
+function ligneDepot(d) {
+  const li = document.createElement("li");
+  const modifs = d.modifs ? `<span class="modifs mono">${d.modifs} modif${d.modifs > 1 ? "s" : ""}</span>` : "";
+  // L'API ne donne que « travaille ou non » : le nombre d'agents n'est connu que pour le dépôt ouvert.
+  const n = d.id === etat.courant ? nbAgentsAuTravail() : 0;
+  const travail = d.travaille ? `<span class="au-travail">${n ? `${n} ${pluriel(n, "agent")} au travail` : "au travail"}</span> · ` : "";
+  li.innerHTML = `<button type="button" aria-current="${d.id === etat.courant}" title="${echapper(d.id)}\n${echapper(d.chemin || "")}">
+      <span class="depot-nom">${d.travaille ? '<span class="forge-active" aria-hidden="true"></span>' : ""}<span class="nom">${echapper(d.id)}</span></span>${modifs}
+      <span class="depot-meta mono">${travail}${echapper(d.branche)} · ${ilYa(d.date_commit)}</span>
     </button>`;
-    li.querySelector("button").addEventListener("click", () => choisir(d.id));
-    liste.appendChild(li);
+  li.querySelector("button").addEventListener("click", () => choisir(d.id));
+  return li;
+}
+
+function afficherDepots() {
+  const liste = $("#liste-depots");
+  if (!etat.charge) return; // le squelette du HTML reste en place
+  liste.setAttribute("aria-busy", "false");
+  const filtre = $("#filtre").value.trim().toLowerCase();
+  liste.innerHTML = "";
+  $("#nb-depots").textContent = etat.erreurServeur ? "" : etat.depots.length;
+  if (etat.erreurServeur) {
+    liste.innerHTML = '<li class="vide">Le serveur ne répond pas.<br>Relance Forge puis recharge la page.</li>';
+    return;
+  }
+  const visibles = etat.depots.filter((d) => !filtre || d.id.toLowerCase().includes(filtre));
+  const maintenant = Date.now() / 1000;
+  const groupes = [
+    { cle: "en-cours", titre: "En cours", depots: visibles.filter((d) => d.travaille) },
+    { cle: "recents", titre: "Récents", depots: visibles.filter((d) => !d.travaille && (d.modifs || (d.date_commit && maintenant - d.date_commit < SEUIL_RECENT))) },
+    { cle: "autres", titre: "Autres", depots: visibles.filter((d) => !d.travaille && !(d.modifs || (d.date_commit && maintenant - d.date_commit < SEUIL_RECENT))) },
+  ];
+  for (const g of groupes) {
+    if (!g.depots.length) continue;
+    const section = document.createElement("li");
+    section.className = `groupe-depots ${g.cle}`;
+    section.innerHTML = `<div class="titre-groupe"><span>${g.titre}</span><span>${g.depots.length}</span></div><ul></ul>`;
+    g.depots.forEach((d) => $("ul", section).appendChild(ligneDepot(d)));
+    liste.appendChild(section);
   }
   if (!visibles.length) liste.innerHTML = `<li class="vide">Aucun dépôt ${filtre ? "ne correspond" : "trouvé"}.</li>`;
-  $("#nb-depots").textContent = etat.depots.length;
 }
 
 function majEnteteDepot() {
   const d = etat.depots.find((x) => x.id === etat.courant);
   if (!d) return;
-  $("#nom-depot").textContent = d.nom;
-  $("#nom-depot").title = d.chemin;
+  $("#nom-depot .texte-nom").textContent = d.nom;
+  $("#nom-depot").title = `${d.nom}\n${d.chemin}`;
   const branche = $("#branche-depot");
   branche.hidden = false;
   branche.textContent = `⎇ ${d.branche}`;
   branche.classList.toggle("protegee", PROTEGEES.includes(d.branche));
-  branche.title = PROTEGEES.includes(d.branche) ? "Branche protégée : les agents créeront une branche avant d'écrire" : "";
-  const modifs = $("#modifs-depot");
-  modifs.hidden = !d.modifs;
-  modifs.textContent = `${d.modifs} fichier${d.modifs > 1 ? "s" : ""} modifié${d.modifs > 1 ? "s" : ""}`;
+  branche.title = PROTEGEES.includes(d.branche) ? `Branche protégée : les agents créeront une branche avant d'écrire (${d.branche})` : `Branche ${d.branche}`;
 }
 
 // ——— Usage Claude ———
@@ -197,9 +267,29 @@ function afficherEquipe() {
   ajout.addEventListener("click", () => ouvrirEditeur(null));
   zone.appendChild(ajout);
   remplirSimulateur();
+  const actifs = nbAgentsAuTravail();
+  const total = etat.equipe.length + 1;
+  const bascule = $("#equipe-bascule");
+  $("#equipe-compte").textContent = total;
+  bascule.classList.toggle("actif", actifs > 0);
+  bascule.setAttribute("aria-label", `Équipe : ${total} ${pluriel(total, "agent")}${actifs ? `, ${actifs} au travail` : ""}`);
+  majIndiceEquipe();
+  if (actifs !== etat.nbActifs) { etat.nbActifs = actifs; afficherDepots(); }
   const signature = etat.equipe.map((m) => `${m.nom}:${m.portee}`).join(",");
   if (signature !== etat.signatureEquipe) { etat.signatureEquipe = signature; Scene.equipe(etat.equipe); }
 }
+
+// Un fondu à droite signale que la rangée défile.
+function majIndiceEquipe() {
+  const z = $("#equipe");
+  z.classList.toggle("deborde", z.scrollWidth - z.clientWidth - z.scrollLeft > 4);
+}
+$("#equipe").addEventListener("scroll", majIndiceEquipe, { passive: true });
+new ResizeObserver(majIndiceEquipe).observe($("#equipe"));
+$("#equipe-bascule").addEventListener("click", () => {
+  const replie = $("#equipe").classList.toggle("replie");
+  $("#equipe-bascule").setAttribute("aria-expanded", String(!replie));
+});
 
 function marquer(agent, actif) {
   etat.actifs.set(agent, Math.max(0, (etat.actifs.get(agent) || 0) + (actif ? 1 : -1)));
@@ -321,11 +411,18 @@ function compteursVides() { return { cout: 0, deleg: 0, duree: null, parAgent: {
 function compteurAgent(nom) { return (etat.compteurs.parAgent[nom] ||= { deleg: 0, cout: 0, jetons: 0 }); }
 function afficherCompteurs() {
   const c = etat.compteurs || compteursVides();
-  $("#cpt-cout").textContent = dollars(c.cout);
-  $("#cpt-deleg").textContent = c.deleg;
-  $("#cpt-duree").textContent = c.duree == null ? "–" : `${Math.round(c.duree / 1000)} s`;
   const lis = etat.plan ? $$("li", etat.plan) : [];
-  $("#cpt-taches").textContent = lis.length ? `${lis.filter((l) => l.dataset.etat === "fait").length}/${lis.length}` : "–";
+  const valeurs = {
+    cout: c.cout > 0 ? dollars(c.cout) : null,
+    deleg: c.deleg > 0 ? String(c.deleg) : null,
+    duree: c.duree == null ? null : `${Math.round(c.duree / 1000)} s`,
+    taches: lis.length ? `${lis.filter((l) => l.dataset.etat === "fait").length}/${lis.length}` : null,
+  };
+  for (const [cle, v] of Object.entries(valeurs)) {
+    $(`#ind-${cle}`).hidden = v == null;
+    if (v != null) $(`#cpt-${cle}`).textContent = v;
+  }
+  $("#indicateurs").hidden = Object.values(valeurs).every((v) => v == null);
 }
 
 // ——— Fil ———
@@ -518,6 +615,36 @@ function recevoir(ev) {
   if (!etat.rejeu) { afficherCompteurs(); afficherEquipe(); }
 }
 
+function afficherAccueil() {
+  const d = etat.depots.find((x) => x.id === etat.courant);
+  const zone = $("#fil");
+  if (!d) {
+    zone.innerHTML = `<div class="accueil"><span class="enclume" aria-hidden="true"></span>
+      <p class="grand">Un dépôt, une demande.</p>
+      <p class="discret">Choisis un dépôt : l'agent principal découpe ta demande et la confie à l'équipe. Les push et les PR attendent ton accord ; rien ne touche à <span class="mono">main</span>.</p>
+      <div class="actions-accueil"><button type="button" class="bouton-braise" data-accueil="choisir">Choisir un dépôt</button>
+      <button type="button" class="pilule" data-accueil="cloner">Cloner ou créer</button></div></div>`;
+    return;
+  }
+  const idees = ["Résume l'architecture de ce dépôt.", "Lance les tests et dis-moi ce qui échoue."];
+  if (d.modifs) idees.push("Relis les changements en cours.");
+  zone.innerHTML = `<div class="accueil"><p class="grand">${echapper(d.nom)}</p>
+    <div class="infos mono"><span class="puce">⎇ ${echapper(d.branche)}</span>
+      ${d.modifs ? `<span class="puce">${d.modifs} ${pluriel(d.modifs, "fichier")} ${pluriel(d.modifs, "modifié")}</span>` : ""}
+      <span class="puce">dernier commit : ${ilYa(d.date_commit).replace("aucun commit", "aucun")}</span></div>
+    <p class="discret">Dis ce qu'il faut faire. Active « Plan seul » pour voir le plan avant de lancer quoi que ce soit.</p>
+    <p class="etiquette-section">Pour commencer</p>
+    <div class="suggestions">${idees.map((t) => `<button type="button" class="pilule" data-suggestion="${echapper(t)}">${echapper(t)}</button>`).join("")}</div></div>`;
+}
+$("#fil").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-accueil], [data-suggestion]");
+  if (!b) return;
+  if (b.dataset.suggestion) { const t = $("#texte"); t.value = b.dataset.suggestion; t.focus(); return; }
+  if (b.dataset.accueil === "cloner") ouvrirDialogueDepot();
+  else if (matchMedia("(max-width: 760px)").matches) ouvrirTiroir("gauche");
+  else $("#filtre").focus();
+});
+
 function viderFil() {
   Scene.reinitialiser();
   $("#fil").innerHTML = "";
@@ -533,10 +660,7 @@ function rejouer(ev) {
   etat.rejeu = true;
   for (const e of ev.evenements) recevoir(e);
   etat.rejeu = false;
-  if (!ev.evenements.length) {
-    $("#fil").innerHTML = `<div class="accueil"><p class="grand">${echapper(etat.depots.find((d) => d.id === etat.courant)?.nom || "")}</p>
-      <p class="discret">Dis ce qu'il faut faire. Active « Plan seul » pour voir le plan avant de lancer quoi que ce soit.</p></div>`;
-  }
+  if (!ev.evenements.length) afficherAccueil();
   if (ev.travaille) {
     debutTravail();
     // On rallume les agents qui n'ont pas encore rendu leur travail depuis le dernier repos.
@@ -563,7 +687,8 @@ function afficherPoints() {
   const liste = $("#liste-points");
   liste.innerHTML = "";
   if (!etat.points.length) {
-    liste.innerHTML = '<li class="vide">Aucune demande pour l\'instant.</li>';
+    liste.innerHTML = `<li class="vide-soigne"><span class="pictogramme"><span class="enclume" aria-hidden="true"></span></span>
+      <h3>Aucun point de retour</h3><p>Chaque demande prend une photo du dossier : tu pourras y revenir depuis ici.</p></li>`;
     return;
   }
   [...etat.points].reverse().forEach((p, i) => {
@@ -594,14 +719,17 @@ async function rafraichirChangements() {
   }
   if (depot !== etat.courant) return;
   $("#cpt-fichiers").textContent = r.fichiers.length;
+  $("#cpt-fichiers").hidden = !r.fichiers.length;
+  $("#voir-changements").setAttribute("aria-label", r.fichiers.length ? `Changements (${r.fichiers.length})` : "Changements");
   $("#resume-changements").innerHTML = r.fichiers.length
     ? `${r.fichiers.length} fichier${r.fichiers.length > 1 ? "s" : ""} · <span class="plus">+${r.ajouts}</span> <span class="moins">−${r.suppressions}</span> · ⎇ ${echapper(r.branche)}`
-    : `Rien à committer sur ⎇ ${echapper(r.branche)}.`;
+    : `Rien à committer · ⎇ ${echapper(r.branche)}`;
   const liste = $("#liste-changements");
   const ouverts = new Set($$("details[open]", liste).map((d) => d.dataset.chemin));
   const premiere = !liste.dataset.depot || liste.dataset.depot !== depot;
   liste.dataset.depot = depot;
-  liste.innerHTML = r.fichiers.length ? "" : '<p class="vide">Le dépôt est propre.<br>Les modifications des agents apparaîtront ici.</p>';
+  liste.innerHTML = r.fichiers.length ? "" : `<div class="vide-soigne propre"><span class="pictogramme"><span class="coche" aria-hidden="true"></span></span>
+    <h3>Le dépôt est propre</h3><p>Rien à committer sur ⎇ ${echapper(r.branche)}. Les modifications des agents apparaîtront ici.</p></div>`;
   r.fichiers.forEach((f, i) => {
     const d = document.createElement("details");
     d.className = "fichier";
@@ -702,18 +830,38 @@ function vueCentre(nom) {
   if (nom === "fil") defiler();
 }
 
+const videGraphe = (titre, texte) => `<li class="vide-soigne"><span class="pictogramme"><span class="enclume" aria-hidden="true"></span></span><h3>${titre}</h3><p>${texte}</p></li>`;
+const LARGEURS_SQUELETTE = [60, 45, 70, 35, 55, 65, 40];
 async function chargerHistorique() {
-  if (!etat.courant) { $("#resume-historique").textContent = "Choisis un dépôt."; return; }
+  const graphe = $("#graphe");
+  if (!etat.courant) {
+    $("#resume-historique").textContent = "–";
+    graphe.dataset.depot = "";
+    graphe.innerHTML = videGraphe("Aucun dépôt choisi", "Choisis un dépôt dans la colonne de gauche pour voir ses commits et ses branches.");
+    return;
+  }
   const depot = etat.courant;
   const tout = !$("#historique-local").checked;
+  if (graphe.dataset.depot !== depot || !graphe.children.length) { // première lecture : squelette plutôt qu'un vide
+    graphe.dataset.depot = depot;
+    graphe.innerHTML = LARGEURS_SQUELETTE.map((l) => `<li class="squelette-commit" aria-hidden="true"><span class="squelette rond"></span><span class="squelette fin l${l}"></span></li>`).join("");
+    $("#resume-historique").textContent = "Lecture de l'historique…";
+  }
   try {
     const d = await api("GET", `/api/historique?depot=${encodeURIComponent(depot)}&tout=${tout}`);
     if (depot !== etat.courant) return;
+    if (!d.commits.length) {
+      $("#resume-historique").textContent = `Aucun commit · ⎇ ${d.branche}`;
+      graphe.innerHTML = videGraphe("Aucun commit pour l'instant", "Le premier commit d'un agent ou le tien apparaîtra ici, avec ses branches.");
+      return;
+    }
     const branches = new Set(d.commits.flatMap((c) => c.refs.filter((r) => r.genre !== "etiquette").map((r) => r.nom)));
     $("#resume-historique").textContent = `${d.commits.length}${d.complet ? "" : "+"} commits · ${branches.size} branche${branches.size > 1 ? "s" : ""} · ⎇ ${d.branche}`;
     Graphe.rendre($("#graphe"), d, { ilYa, ouvrir: ouvrirCommit });
   } catch (err) {
-    $("#resume-historique").textContent = err.message;
+    if (depot !== etat.courant) return;
+    $("#resume-historique").textContent = "Historique illisible";
+    graphe.innerHTML = videGraphe("Impossible de lire l'historique", err.message);
   }
 }
 
@@ -730,7 +878,6 @@ async function ouvrirCommit(li, c) {
 }
 
 // ——— Synchro GitHub (onglet Historique git) ———
-const pluriel = (n, mot) => `${mot}${n > 1 ? "s" : ""}`;
 function afficherSynchro() {
   const s = etat.synchro, d = s.donnees;
   const compteur = $("#synchro-compteur"), detail = $("#synchro-detail"), message = $("#synchro-message");
@@ -842,7 +989,7 @@ function elementsPalette() {
     { genre: "action", nom: "Revenir en arrière", faire: () => montrerDroite("retours"), si: () => etat.courant },
     { genre: "action", nom: "Tester une commande (garde-fous)", faire: () => montrerDroite("garde") },
     { genre: "action", nom: "Lire le CLAUDE.md", faire: voirClaude, si: () => etat.courant },
-    { genre: "action", nom: "Basculer « Plan seul »", faire: () => { $("#plan-seul").checked = !$("#plan-seul").checked; } },
+    { genre: "action", nom: "Basculer « Plan seul »", faire: () => $("#plan-seul").click() },
     { genre: "action", nom: "Changer de thème", faire: themeSuivant },
     { genre: "vue", nom: "Fil de discussion", faire: () => vueCentre("fil") },
     { genre: "vue", nom: "La forge", detail: "l'équipe au travail", faire: () => vueCentre("forge") },
@@ -971,7 +1118,7 @@ function envoyer(e) {
 async function rafraichirEtat() {
   const parametre = etat.courant ? `?depot=${encodeURIComponent(etat.courant)}` : "";
   const d = await api("GET", `/api/etat${parametre}`);
-  Object.assign(etat, { depots: d.depots, equipe: d.equipe, outils: d.outils, modeles: d.modeles, racine: d.racine });
+  Object.assign(etat, { depots: d.depots, equipe: d.equipe, outils: d.outils, modeles: d.modeles, racine: d.racine, charge: true, erreurServeur: false });
   for (const u of d.usage) etat.usage.set(u.fenetre, u);
   $("#version").textContent = `v${d.version}`;
   afficherDepots();
@@ -991,9 +1138,21 @@ for (const id of ["modele", "effort"]) {
 }
 $("#texte").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) envoyer(e); });
 $("#stop").addEventListener("click", () => etat.ws?.send(JSON.stringify({ type: "stop" })));
-$("#nouvelle").addEventListener("click", () => {
-  if (confirm("Effacer le fil de ce dépôt et repartir d'une conversation vide ?")) etat.ws?.send(JSON.stringify({ type: "nouvelle" }));
+$("#nouvelle").addEventListener("click", () => $("#dialogue-nouvelle").showModal());
+$("#confirmer-nouvelle").addEventListener("click", () => {
+  $("#dialogue-nouvelle").close();
+  etat.ws?.send(JSON.stringify({ type: "nouvelle" }));
 });
+// Réglages de l'échange : tiroir sous le champ sur mobile, pastille quand ils s'écartent des valeurs par défaut.
+const majPointReglages = () => { $("#point-reglages").hidden = !($("#plan-seul").checked || $("#plafond").value); };
+// Le panneau reste ouvert au clic ailleurs (pour ne pas gêner la saisie) ; Échap le ferme et rend le focus au bouton.
+const basculerReglages = (ouvert) => {
+  $("#reglages").classList.toggle("ouvert", ouvert);
+  $("#ouvrir-reglages").setAttribute("aria-expanded", String(ouvert));
+};
+$("#ouvrir-reglages").addEventListener("click", () => basculerReglages(!$("#reglages").classList.contains("ouvert")));
+if (location.host) $("#hote").textContent = location.host;
+for (const id of ["plan-seul", "plafond"]) $(`#${id}`).addEventListener("change", majPointReglages);
 $("#theme").addEventListener("click", themeSuivant);
 $("#voir-claude").addEventListener("click", voirClaude);
 $("#voir-changements").addEventListener("click", basculerDroite);
@@ -1026,7 +1185,10 @@ $("#palette-saisie").addEventListener("keydown", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); ouvrirPalette(); }
-  if (e.key === "Escape") fermerTiroirs();
+  if (e.key === "Escape") {
+    fermerTiroirs();
+    if ($("#reglages").classList.contains("ouvert")) { basculerReglages(false); $("#ouvrir-reglages").focus(); }
+  }
 });
 matchMedia("(max-width: 1180px)").addEventListener("change", () => { fermerTiroirs(); majBoutonChangements(); });
 setInterval(afficherUsage, 60_000); // les comptes à rebours avancent
@@ -1040,8 +1202,18 @@ if (localStorage.getItem("forge-droite") === "0") document.body.classList.add("s
 majBoutonChangements();
 afficherPoints();
 etat.compteurs = compteursVides();
+if (!localStorage.getItem("forge-depot")) afficherAccueil(); // sinon : le dépôt repris l'affichera
 vueCentre(["fil", "forge", "historique"].includes(localStorage.getItem("forge-vue")) ? localStorage.getItem("forge-vue") : "fil");
 rafraichirEtat().then(() => {
   const dernier = localStorage.getItem("forge-depot");
-  if (dernier && etat.depots.some((d) => d.id === dernier)) choisir(dernier);
-}).catch((err) => toast(`Serveur injoignable : ${err.message}`, true));
+  const reprise = dernier && etat.depots.some((d) => d.id === dernier);
+  if (reprise) choisir(dernier); else afficherAccueil();
+  document.body.classList.remove("chargement");
+}).catch((err) => {
+  etat.charge = true;
+  etat.erreurServeur = true;
+  document.body.classList.remove("chargement");
+  afficherDepots();
+  afficherAccueil();
+  toast(`Serveur injoignable : ${err.message}`, true);
+});
