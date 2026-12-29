@@ -84,6 +84,20 @@ class Journal:
         self.fichier.unlink(missing_ok=True)
 
 
+def resume_donnees(dossier: Path | None = None) -> list[dict[str, Any]]:
+    """Les fils gardés : un par dépôt, le plus récent d'abord."""
+    fils = []
+    for f in ((dossier or dossier_donnees()) / "journaux").glob("*.jsonl"):
+        try:
+            stat = f.stat()
+            with f.open(encoding="utf-8") as lignes:
+                demandes = sum('"type": "demande"' in ligne for ligne in lignes)
+        except (OSError, UnicodeDecodeError):
+            continue
+        fils.append({"cle": f.stem.replace("__", "/"), "octets": stat.st_size, "demandes": demandes, "date": int(stat.st_mtime)})
+    return sorted(fils, key=lambda f: f["date"], reverse=True)
+
+
 class Sessions:
     """Identifiant de session Claude par dépôt."""
 

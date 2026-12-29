@@ -9,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from . import reglages
+
 RACINE_PAR_DEFAUT = Path.home() / "Documents" / "Perso"
 DOSSIERS_IGNORES = {"node_modules", ".venv", "venv", "build", "dist", "__pycache__"}
 
@@ -28,7 +30,9 @@ class Depot:
 
 
 def racine() -> Path:
-    return Path(os.environ.get("FORGE_RACINE", RACINE_PAR_DEFAUT)).expanduser()
+    """Le dossier où chercher les dépôts : FORGE_RACINE, sinon le paramètre, sinon le défaut."""
+    choisie = os.environ.get("FORGE_RACINE") or reglages.lire()["racine"]
+    return Path(choisie or RACINE_PAR_DEFAUT).expanduser()
 
 
 def _git(chemin: Path, *args: str) -> str:

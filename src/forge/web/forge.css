@@ -476,6 +476,39 @@ dialog legend { font-weight: 600; font-size: var(--t-ui); padding: 0; margin-bot
 .bloc-code { background: var(--creux); padding: var(--e3); border-radius: var(--r2); overflow: auto; font: 12.5px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 #dialogue-claude { width: min(760px, calc(100vw - 24px)); }
 #contenu-claude { max-height: 60vh; }
+
+/* ——— Paramètres ——— */
+#ouvrir-parametres { display: flex; align-items: center; gap: var(--e2); background: none; border: 0; border-top: 1px solid var(--trait); padding: 0 var(--e4); min-height: 44px; font-size: var(--t-ui); color: var(--discret); }
+@media (hover: hover) { #ouvrir-parametres:hover { background: var(--creux); color: var(--texte); } }
+#ouvrir-parametres:focus-visible { outline-offset: -2px; }
+#parametres { width: min(640px, calc(100vw - 24px)); height: min(640px, calc(100dvh - 24px)); padding: 0; overflow: hidden; }
+#parametres[open] { display: grid; grid-template-rows: auto auto auto minmax(0, 1fr); }
+#parametres > header { display: flex; align-items: center; justify-content: space-between; padding: var(--e4) var(--e3) 0 var(--e5); }
+#parametres > header h2 { margin: 0; }
+#parametres > .onglets { margin: var(--e1) 0 0; padding: 0 14px; overflow-x: auto; scrollbar-width: none; }
+#erreur-parametres { margin: var(--e3) var(--e5) 0; }
+.corps-parametres { grid-row: 4; overflow-y: auto; padding: var(--e1) var(--e5) var(--e5); }
+.corps-parametres > section > :is(.aide, .petit) { margin: var(--e4) 0 var(--e1); }
+#parametres .reglage { display: flex; align-items: center; justify-content: space-between; gap: var(--e2) var(--e5); margin: 0; padding: var(--e3) 0; border-bottom: 1px solid var(--trait); font-weight: 400; }
+#parametres .reglage > :first-child { flex: 1; min-width: 0; }
+#parametres .reglage b { display: block; font-weight: 600; font-size: 14.5px; }
+#parametres .reglage small { display: block; color: var(--discret); font-size: var(--t-ui); text-wrap: pretty; overflow-wrap: anywhere; }
+#parametres .reglage select { width: auto; margin: 0; flex: none; min-height: var(--cible); padding: 0 var(--e2); font-size: var(--t-ui); }
+#parametres .reglage .interrupteur { flex: none; }
+#parametres .reglage .interrupteur input { margin: 0; padding: 0; border: 0; }
+#parametres .reglage.pleine { display: block; }
+#parametres .reglage.pleine > label { margin: 0; }
+#parametres .reglage > .icone.ok { color: var(--ok); } #parametres .reglage > .icone.alerte { color: var(--alerte); }
+#parametres .reglage .squelette + .squelette { margin-top: var(--e2); }
+.champ-bouton { display: flex; gap: var(--e2); align-items: center; margin-top: var(--e2); }
+.champ-bouton input { margin: 0; flex: 1; min-width: 0; min-height: var(--cible); padding: 0 var(--e2); }
+.champ-bouton code { flex: 1; padding: 6px 10px; font-size: 13px; }
+.toujours { margin-top: var(--e4); font-size: var(--t-ui); }
+.toujours p { margin: var(--e1) 0 0; color: var(--discret); }
+#liste-donnees { list-style: none; margin: 0; padding: 0; }
+#dialogue-effacer { width: min(460px, calc(100vw - 24px)); }
+#regler-garde { margin-top: var(--e1); }
+
 /* La palette s'ouvre au clavier, des dizaines de fois par jour : aucune animation. */
 #palette { padding: 0; width: min(560px, calc(100vw - 24px)); margin-top: 14vh; transition: none; overflow: hidden; }
 #palette-saisie { border: 0; border-bottom: 1px solid var(--trait); border-radius: 0; margin: 0; padding: 14px var(--e4); font-size: 16px; background: none; }
@@ -646,6 +679,10 @@ dialog legend { font-weight: 600; font-size: var(--t-ui); padding: 0; margin-bot
   .reglages.ouvert { display: grid; }
   .choix { justify-content: space-between; }
 
+  #parametres { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  #parametres > header { padding: var(--e2) var(--e1) 0 var(--e4); } #parametres > .onglets { padding: 0 6px; }
+  .corps-parametres { padding: 0 var(--e4) var(--e5); }
+  .champ-bouton { flex-wrap: wrap; } .champ-bouton :is(input, code) { flex: 1 0 100%; }
   .deux { grid-template-columns: 1fr; gap: 0; }
   dialog { padding: var(--e4); }
   #vue-historique { padding: var(--e3) var(--e3) var(--e5); }

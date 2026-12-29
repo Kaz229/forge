@@ -30,6 +30,7 @@ from claude_agent_sdk import (
     tool,
 )
 
+from . import reglages
 from .depots import branche_courante, racine
 from .equipe import OUTILS_CONNUS, Membre
 from .garde import verifier_commande
@@ -39,7 +40,6 @@ PRINCIPAL = "principal"
 OUTILS_DELEGATION = {"Agent", "Task"}
 OUTIL_PLAN = "mcp__forge__planifier"
 OUTILS_MASQUES = {OUTIL_PLAN, "ToolSearch"}  # mécanique interne, sans intérêt dans le fil
-DELAI_ACCORD_S = 15 * 60
 OUTILS_QUI_MODIFIENT = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 # Seuls les outils que les agents peuvent utiliser : chaque outil inutile alourdit chaque échange (~1 000 jetons).
 OUTILS_SESSION = [*OUTILS_CONNUS, "Agent"]
@@ -301,7 +301,7 @@ class Atelier:
     async def _garde_bash(self, entree: dict[str, Any], _id: str | None, _ctx: Any) -> dict[str, Any]:
         commande = str(entree.get("tool_input", {}).get("command", ""))
         agent = entree.get("agent_type") or PRINCIPAL
-        decision = verifier_commande(commande, branche_courante(self.chemin), agent)
+        decision = verifier_commande(commande, branche_courante(self.chemin), agent, reglages.lire())
         if decision is None:
             return {}
         if decision.issue == "accord":
@@ -323,7 +323,7 @@ class Atelier:
         self.accords[identifiant] = attente
         await self.emettre({"type": "accord", "id": identifiant, "agent": agent, "commande": commande, "raison": raison})
         try:
-            ok = await asyncio.wait_for(attente, DELAI_ACCORD_S)
+            ok = await asyncio.wait_for(attente, reglages.lire()["delai_accord_min"] * 60)
         except TimeoutError:
             ok = False
         finally:
@@ -396,7 +396,7 @@ class Atelier:
             can_use_tool=self._autoriser,
             hooks={"PreToolUse": [
                 HookMatcher(matcher=None, hooks=[self._garde_plan]),
-                HookMatcher(matcher="Bash", hooks=[self._garde_bash], timeout=DELAI_ACCORD_S + 60),
+                HookMatcher(matcher="Bash", hooks=[self._garde_bash], timeout=(reglages.DELAI_MAX_MIN + 1) * 60),
             ]},
             # Les réglages du dépôt, et ceux de l'utilisateur (leurs hooks de sécurité s'appliquent aux agents).
             setting_sources=["user", "project"],
@@ -511,6 +511,9 @@ class Atelier:
             await asyncio.to_thread(oublier_points, self.chemin)
         except Exception:
             pass  # pas grave : les points restent, inutilisés
+        await self.deconnecter()
+
+    async def deconnecter(self) -> None:
         if self.client is not None:
             await self.client.disconnect()
             self.client = None
