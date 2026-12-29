@@ -22,11 +22,32 @@ def dossier_donnees() -> Path:
     return Path(os.environ.get("FORGE_DONNEES", DOSSIER_PAR_DEFAUT)).expanduser()
 
 
+def corriger_cumuls(evenements: list[dict[str, Any]]) -> float:
+    """Jusqu'à la 0.4.1, « fin » portait le coût cumulé de la conversation au lieu de celui du tour.
+
+    Ramène ces anciens événements au coût du tour (et le partage par agent avec), puis renvoie le
+    dernier cumul connu, d'où l'atelier repart.
+    """
+    cumul = 0.0
+    for e in evenements:
+        if e.get("type") != "fin":
+            continue
+        if "cumul_usd" not in e:
+            total = e.get("cout_usd") or 0.0
+            tour = total - cumul if total >= cumul else total
+            for part in (e.get("par_agent") or {}).values():
+                part["cout_usd"] = part.get("cout_usd", 0.0) * (tour / total if total else 0.0)
+            e["cout_usd"], e["cumul_usd"] = tour, total
+        cumul = e["cumul_usd"]
+    return cumul
+
+
 class Journal:
     def __init__(self, depot: str, dossier: Path | None = None) -> None:
         base = dossier or dossier_donnees()
         self.fichier = base / "journaux" / f"{depot.replace('/', '__')}.jsonl"
         self.evenements: list[dict[str, Any]] = self._lire()
+        self.cumul = corriger_cumuls(self.evenements)
 
     def _lire(self) -> list[dict[str, Any]]:
         try:

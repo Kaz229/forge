@@ -1,5 +1,24 @@
 # Journal des versions
 
+## 0.7.0
+
+### Nouveautés
+
+- **Interface refaite** : colonne de fer, papier ou charbon, braise réservée à ce qui compte. Règles écrites dans `DESIGN.md`.
+- **On voit qui parle** : chaque agent a sa tête en pixel art, la même dans le fil, le plan, l'équipe et la forge. Quand il termine : « codeur a fini en 2 min ».
+- **Fil plus court** : les appels d'outils tiennent sur une ligne dépliable, les longs rapports des agents sont repliés, le coût détaillé s'ouvre à la fin de chaque échange.
+- **Accords** : la demande s'affiche au-dessus de la saisie dans toutes les vues ; on répond aussi depuis la forge.
+- **Changements** : code coloré selon le langage, numéros de ligne.
+- **Équipe** dans le panneau de droite : modèle, tâches, coût, et ce que chaque agent fait en ce moment.
+- Réponses des agents mises en forme en markdown.
+- Pull et push depuis l'historique git, avec le nombre de commits d'avance et de retard.
+- Polices embarquées : la page ne charge plus rien depuis internet.
+
+### Corrections
+
+- **Coûts** : chaque échange comptait le coût de toute la conversation, donc les totaux étaient gonflés et le plafond pouvait se déclencher à tort. Le coût affiché est maintenant celui de l'échange, y compris dans l'historique déjà enregistré.
+- Lire plus haut dans le fil n'est plus interrompu par les nouveaux messages.
+
 ## 0.4.1
 
 ### Nouveautés

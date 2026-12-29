@@ -5,77 +5,73 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Forge</title>
   <script>document.documentElement.dataset.theme = localStorage.getItem("forge-theme") || "auto";</script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="preload" href="/static/fonts/bricolage-grotesque-latin-opsz.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/forge.css">
 </head>
-<body>
+<body class="chargement">
 <div class="coque">
 
   <!-- ════════ Colonne gauche : dépôts et usage ════════ -->
-  <aside id="gauche" class="colonne" aria-label="Dépôts">
+  <aside id="gauche" aria-label="Dépôts">
     <header class="marque">
-      <span class="enclume" aria-hidden="true"></span>
+      <img class="portrait" data-portrait="principal" alt="" width="28" height="26">
       <h1>Forge</h1>
-      <button type="button" class="fermer-tiroir icone" data-fermer="gauche" aria-label="Fermer">✕</button>
+      <button type="button" class="bouton-icone" id="ouvrir-palette" aria-label="Aller à… (⌘K)" title="Aller à… (⌘K)"><span data-icone="chercher"></span></button>
+      <button type="button" class="bouton-icone" id="nouveau-depot" aria-label="Cloner ou créer un dépôt" title="Cloner ou créer un dépôt"><span data-icone="plus"></span></button>
+      <button type="button" class="bouton-icone fermer-tiroir" data-fermer="gauche" aria-label="Fermer"><span data-icone="fermer"></span></button>
     </header>
-    <p class="local mono"><span class="pastille"></span><span id="version">v–</span> · 127.0.0.1:8680</p>
+    <p id="hors-ligne" role="status" hidden>Connexion perdue. Nouvel essai en cours.</p>
+    <input id="filtre" type="search" placeholder="Filtrer les dépôts" aria-label="Filtrer les dépôts">
 
-    <div class="recherche">
-      <input id="filtre" type="search" placeholder="Filtrer les dépôts…" aria-label="Filtrer les dépôts">
-      <button type="button" class="touche mono" id="ouvrir-palette" title="Palette de commandes">⌘K</button>
-    </div>
+    <ul id="liste-depots" aria-busy="true">
+      <li class="squelette-depot" aria-hidden="true"><span class="squelette l60"></span><span class="squelette l35 fin"></span></li>
+      <li class="squelette-depot" aria-hidden="true"><span class="squelette l75"></span><span class="squelette l45 fin"></span></li>
+      <li class="squelette-depot" aria-hidden="true"><span class="squelette l50"></span><span class="squelette l30 fin"></span></li>
+      <li class="squelette-depot" aria-hidden="true"><span class="squelette l65"></span><span class="squelette l40 fin"></span></li>
+    </ul>
 
-    <div class="titre-section"><span>Dépôts</span><span id="nb-depots" class="mono discret"></span></div>
-    <ul id="liste-depots"></ul>
-
-    <button type="button" id="nouveau-depot" class="bouton-pointille">+ Cloner ou créer un dépôt</button>
-
-    <section id="usage" aria-label="Usage Claude">
-      <div class="titre-section"><span>Usage Claude</span><span class="mono discret">abonnement</span></div>
-      <div id="jauges"><p class="discret mono petit">S'affiche après le premier échange.</p></div>
+    <section id="usage" aria-labelledby="titre-usage">
+      <h2 id="titre-usage">Usage Claude</h2>
+      <div id="jauges"><p class="discret petit">S'affiche après le premier échange.</p></div>
     </section>
   </aside>
 
   <!-- ════════ Centre : l'atelier ════════ -->
   <main id="centre">
     <header id="barre">
-      <button type="button" class="icone seulement-mobile" data-ouvrir="gauche" aria-label="Dépôts">☰</button>
+      <button type="button" class="bouton-icone seulement-mobile" data-ouvrir="gauche" aria-label="Dépôts"><span data-icone="menu"></span></button>
       <div class="titre-projet">
-        <h2 id="nom-depot">Choisis un dépôt</h2>
-        <span id="branche-depot" class="puce mono" hidden></span>
-        <span id="modifs-depot" class="puce mono discret" hidden></span>
+        <h2 id="nom-depot"><span class="squelette" aria-hidden="true"></span><span class="texte-nom">Choisis un dépôt</span></h2>
+        <span id="branche-depot" class="branche" hidden></span>
       </div>
       <div class="outils-barre">
-        <button type="button" class="pilule" id="voir-claude" disabled title="Règles du projet (CLAUDE.md)">CLAUDE.md</button>
-        <button type="button" class="pilule" id="voir-changements" disabled title="Fichiers modifiés">Changements <span class="compte mono" id="cpt-fichiers">0</span></button>
-        <button type="button" class="pilule icone" id="theme" title="Thème : automatique">◐</button>
-        <button type="button" class="pilule" id="nouvelle" disabled title="Effacer le fil et repartir de zéro">Nouvelle</button>
+        <span id="depense" class="discret" hidden title="Coût de cette conversation, en équivalent API"><b id="cpt-cout" class="chiffre">0,00 $</b> dépensés</span>
+        <button type="button" class="bouton" id="voir-changements" disabled aria-label="Panneau du dépôt" title="Afficher ou masquer le panneau du dépôt"><span data-icone="panneau"></span><span id="cpt-fichiers" class="chiffre" hidden>0</span></button>
+        <div class="menu-barre">
+          <button type="button" class="bouton-icone" id="menu-bouton" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-barre" aria-label="Plus d'actions" title="Plus d'actions"><span data-icone="points"></span></button>
+          <div id="menu-barre" class="menu" role="menu" aria-label="Actions" hidden>
+            <button type="button" role="menuitem" id="voir-claude" disabled><span data-icone="regles"></span>Règles du projet (CLAUDE.md)</button>
+            <button type="button" role="menuitem" id="theme" data-garder><span id="theme-icone"></span><span id="theme-libelle">Thème : automatique</span></button>
+            <hr role="separator">
+            <button type="button" role="menuitem" id="nouvelle" class="danger" disabled><span data-icone="corbeille"></span>Nouvelle conversation…</button>
+            <p class="version discret">Forge <span id="version"></span></p>
+          </div>
+        </div>
       </div>
     </header>
 
-    <section id="indicateurs" class="mono" aria-label="Indicateurs du dépôt">
-      <span><b id="cpt-cout">0,00 $</b> coût</span>
-      <span><b id="cpt-deleg">0</b> délégations</span>
-      <span><b id="cpt-taches">–</b> tâches</span>
-      <span><b id="cpt-duree">–</b> dernier échange</span>
-    </section>
-
-    <section id="equipe" aria-label="Équipe d'agents"></section>
-
-    <nav id="vues-onglets" class="onglets vues" role="tablist" aria-label="Vues">
-      <button type="button" role="tab" class="onglet" data-vue-centre="fil" aria-selected="true">Fil</button>
-      <button type="button" role="tab" class="onglet" data-vue-centre="forge" aria-selected="false">La forge <span class="point-vif" id="vif-forge" hidden></span></button>
-      <button type="button" role="tab" class="onglet" data-vue-centre="historique" aria-selected="false">Historique git</button>
-    </nav>
+    <div class="rangee-vues">
+      <nav id="vues-onglets" class="onglets" role="tablist" aria-label="Vues">
+        <button type="button" role="tab" class="onglet" data-vue-centre="fil" aria-selected="true">Fil</button>
+        <button type="button" role="tab" class="onglet" data-vue-centre="forge" aria-selected="false">La forge</button>
+        <button type="button" role="tab" class="onglet" data-vue-centre="historique" aria-selected="false">Historique git</button>
+      </nav>
+      <button type="button" id="equipe" title="Voir l'équipe"><span id="equipe-tetes" aria-hidden="true"></span><span id="equipe-texte"></span></button>
+    </div>
 
     <div id="vues">
-      <section id="fil" class="vue" aria-live="polite">
-        <div class="accueil">
-          <p class="grand">Un dépôt, une demande.</p>
-          <p class="discret">L'agent principal découpe ta demande et la confie à l'équipe. Les push et les PR attendent ton accord ; rien ne touche à <span class="mono">main</span>.</p>
-        </div>
+      <section id="fil" class="vue" aria-live="polite" aria-label="Fil de discussion">
+        <div class="accueil"></div>
       </section>
 
       <section id="vue-forge" class="vue" hidden aria-label="La forge : l'équipe au travail">
@@ -83,109 +79,121 @@
           <canvas id="toile" width="384" height="216" aria-hidden="true"></canvas>
           <div id="calque"></div>
         </div>
-        <p id="legende-forge" class="mono discret petit">Chaque agent travaille à son poste quand l'agent principal lui confie une tâche. Clique sur un personnage pour le détail.</p>
+        <p id="legende-forge" class="discret petit">Clique sur un personnage pour voir ce qu'il fait.</p>
       </section>
 
       <section id="vue-historique" class="vue" hidden aria-label="Historique git">
         <section id="synchro" class="synchro" aria-label="Synchronisation avec GitHub">
           <div class="synchro-infos">
-            <div id="synchro-compteur" class="synchro-compteur" aria-live="polite">–</div>
-            <div id="synchro-detail" class="mono discret petit"></div>
+            <div id="synchro-compteur" class="synchro-compteur" aria-live="polite"></div>
+            <div id="synchro-detail" class="discret petit"></div>
           </div>
           <div class="synchro-actions">
-            <button type="button" class="pilule" id="synchro-rafraichir" title="Interroger GitHub (git fetch)">↻ Rafraîchir</button>
-            <button type="button" class="pilule" id="synchro-pull" title="Récupérer les commits de GitHub" disabled>↓ Pull</button>
-            <button type="button" class="pilule" id="synchro-push" title="Envoyer les commits locaux sur GitHub" disabled>↑ Push</button>
+            <button type="button" class="bouton" id="synchro-pull" disabled>Pull</button>
+            <button type="button" class="bouton" id="synchro-push" disabled>Push</button>
+            <button type="button" class="bouton-icone" id="synchro-rafraichir" aria-label="Interroger GitHub (git fetch)" title="Interroger GitHub (git fetch)"><span data-icone="actualiser"></span></button>
           </div>
           <p id="synchro-message" class="synchro-message petit" role="status" hidden></p>
         </section>
         <div class="entete-panneau">
-          <span id="resume-historique" class="mono discret">–</span>
-          <span class="espace"></span>
-          <label class="interrupteur petit" title="Montrer seulement les commits des branches locales"><input type="checkbox" id="historique-local"><span class="glissiere"></span><span>Local seulement</span></label>
-          <button type="button" class="icone" id="rafraichir-historique" title="Actualiser">↻</button>
+          <span id="resume-historique" class="discret petit"></span>
+          <label class="interrupteur" title="Montrer seulement les commits des branches locales"><input type="checkbox" id="historique-local"><span class="glissiere"></span><span>Branches locales seulement</span></label>
         </div>
-        <ol id="graphe"></ol>
+        <ol id="graphe" aria-live="polite"></ol>
       </section>
     </div>
 
+    <!-- Demandes d'accord : au même endroit dans toutes les vues -->
+    <section id="accords" aria-label="Demandes d'accord" aria-live="assertive" hidden></section>
+
     <form id="saisie">
-      <textarea id="texte" rows="2" placeholder="Dis à la forge ce qu'il faut faire… (Entrée pour envoyer, Maj+Entrée pour aller à la ligne)" disabled></textarea>
-      <div class="barre-saisie">
-        <label class="interrupteur" title="L'agent principal propose un plan sans rien exécuter ; tu le lances ensuite">
-          <input type="checkbox" id="plan-seul"><span class="glissiere"></span><span>Plan seul</span>
-        </label>
-        <label class="plafond" title="Arrête l'échange si son coût estimé dépasse ce montant">
-          <span>Plafond</span>
-          <select id="plafond" class="mono">
-            <option value="">aucun</option>
-            <option value="0.5">0,50 $</option>
-            <option value="1">1 $</option>
-            <option value="2.5">2,50 $</option>
-            <option value="5">5 $</option>
-          </select>
-        </label>
-        <label class="plafond" title="Modèle de l'agent principal. Sonnet suffit presque toujours ; Opus coûte deux fois plus">
-          <span>Modèle</span>
-          <select id="modele" class="mono">
-            <option value="sonnet">Sonnet</option>
-            <option value="opus">Opus</option>
-            <option value="haiku">Haiku</option>
-          </select>
-        </label>
-        <label class="plafond" title="Effort de réflexion : plus bas = moins cher et plus rapide">
-          <span>Effort</span>
-          <select id="effort" class="mono">
-            <option value="low">bas</option>
-            <option value="medium" selected>normal</option>
-            <option value="high">élevé</option>
-          </select>
-        </label>
-        <span id="statut" class="mono discret">hors ligne</span>
-        <span class="espace"></span>
-        <span id="estimation" class="mono discret" hidden></span>
-        <button id="stop" type="button" class="pilule" hidden>Arrêter</button>
-        <button id="envoyer" type="submit" class="bouton-braise" disabled>Forger ↵</button>
+      <div class="cadre-saisie">
+        <textarea id="texte" rows="2" aria-label="Ta demande" placeholder="Que faut-il faire ?" title="Entrée pour envoyer, Maj+Entrée pour aller à la ligne" disabled></textarea>
+        <div class="barre-saisie">
+          <button type="button" class="bouton seulement-mobile" id="ouvrir-reglages" aria-expanded="false" aria-controls="reglages"><span data-icone="reglages"></span>Réglages<span class="point-reglages" id="point-reglages" hidden title="Réglages modifiés"></span></button>
+          <div class="reglages" id="reglages" role="group" aria-label="Réglages de l'échange">
+            <label class="interrupteur" title="L'agent principal propose un plan sans rien exécuter ; tu le lances ensuite">
+              <input type="checkbox" id="plan-seul"><span class="glissiere"></span><span>Plan seul</span>
+            </label>
+            <label class="choix" title="Modèle de l'agent principal. Sonnet suffit presque toujours ; Opus coûte deux fois plus">
+              <span>Modèle</span>
+              <select id="modele">
+                <option value="sonnet">Sonnet</option>
+                <option value="opus">Opus</option>
+                <option value="haiku">Haiku</option>
+              </select>
+            </label>
+            <label class="choix" title="Effort de réflexion : plus bas = moins cher et plus rapide">
+              <span>Effort</span>
+              <select id="effort">
+                <option value="low">bas</option>
+                <option value="medium" selected>normal</option>
+                <option value="high">élevé</option>
+              </select>
+            </label>
+            <label class="choix" title="Arrête l'échange si son coût estimé dépasse ce montant">
+              <span>Plafond</span>
+              <select id="plafond">
+                <option value="">aucun</option>
+                <option value="0.5">0,50 $</option>
+                <option value="1">1 $</option>
+                <option value="2.5">2,50 $</option>
+                <option value="5">5 $</option>
+              </select>
+            </label>
+          </div>
+          <span class="pousse"></span>
+          <span id="statut" class="petit discret" role="status"></span>
+          <span id="estimation" class="petit discret chiffre" hidden></span>
+          <button id="stop" type="button" class="bouton" hidden><span data-icone="arreter"></span>Arrêter</button>
+          <button id="envoyer" type="submit" class="bouton-braise" disabled>Forger</button>
+        </div>
       </div>
     </form>
   </main>
 
-  <!-- ════════ Colonne droite : changements, retours, garde-fous ════════ -->
-  <aside id="droite" class="colonne" aria-label="Panneau du dépôt">
-    <div class="onglets" role="tablist">
+  <!-- ════════ Colonne droite : changements, équipe, retours, garde-fous ════════ -->
+  <aside id="droite" aria-label="Panneau du dépôt">
+    <div class="onglets" role="tablist" aria-label="Panneau du dépôt">
       <button type="button" role="tab" class="onglet" data-onglet="changements" aria-selected="true">Changements</button>
-      <button type="button" role="tab" class="onglet" data-onglet="retours" aria-selected="false">Retours <span class="compte mono" id="cpt-points">0</span></button>
+      <button type="button" role="tab" class="onglet" data-onglet="equipe" aria-selected="false">Équipe</button>
+      <button type="button" role="tab" class="onglet" data-onglet="retours" aria-selected="false">Retours</button>
       <button type="button" role="tab" class="onglet" data-onglet="garde" aria-selected="false">Garde-fous</button>
-      <button type="button" class="fermer-tiroir icone" data-fermer="droite" aria-label="Fermer">✕</button>
+      <button type="button" class="bouton-icone fermer-tiroir" data-fermer="droite" aria-label="Fermer"><span data-icone="fermer"></span></button>
     </div>
 
     <div class="panneau" id="p-changements">
-      <div class="entete-panneau">
-        <span id="resume-changements" class="mono discret">Aucun dépôt choisi.</span>
-        <button type="button" class="icone" id="rafraichir-changements" title="Actualiser">↻</button>
+      <div class="entete-panneau" id="entete-changements" hidden>
+        <span id="resume-changements"></span>
+        <button type="button" class="bouton-icone" id="rafraichir-changements" aria-label="Actualiser" title="Actualiser"><span data-icone="actualiser"></span></button>
       </div>
       <div id="liste-changements"></div>
     </div>
 
+    <div class="panneau" id="p-equipe" hidden>
+      <ul id="liste-equipe"></ul>
+      <button type="button" class="bouton" id="ajouter-agent"><span data-icone="plus"></span>Ajouter un agent</button>
+    </div>
+
     <div class="panneau" id="p-retours" hidden>
-      <p class="aide">Avant chaque demande, Forge prend une photo du dossier (fichiers suivis ou non, hors <code>.gitignore</code>). « Revenir avant » remet tout le dossier dans cet état et supprime les fichiers apparus depuis. Les commits et les branches ne bougent pas.</p>
+      <p class="aide">Avant chaque demande, Forge prend une photo du dossier (hors <code>.gitignore</code>). Y revenir remet tous les fichiers dans cet état et supprime ceux apparus depuis. Les commits et les branches ne bougent pas.</p>
       <ol id="liste-points"></ol>
     </div>
 
     <div class="panneau" id="p-garde" hidden>
       <h3>Tester une commande</h3>
       <div class="simulateur">
-        <select id="sim-agent" class="mono" aria-label="Agent"></select>
-        <input id="sim-commande" class="mono" value="git push origin main" aria-label="Commande">
+        <label>Agent<select id="sim-agent"></select></label>
+        <label>Commande<input id="sim-commande" class="mono" value="git push origin main" spellcheck="false" autocomplete="off"></label>
       </div>
-      <div id="verdict" class="verdict"></div>
+      <div id="verdict" class="verdict" role="status"></div>
       <h3>Règles</h3>
-      <ul class="regles">
-        <li><b>Refusé</b> pour tous : push sur <code>main</code> ou <code>master</code>, push forcé, commit sur <code>main</code>, suppression hors du dépôt.</li>
-        <li><b>Réservé à l'agent git</b> : push, PR, clonage, commandes qui effacent du travail (<code>reset --hard</code>, <code>clean -f</code>…).</li>
-        <li><b>Avec ton accord</b> : push, création ou fusion de PR, commandes qui effacent du travail.</li>
-        <li><b>Plan seul</b> : aucun agent lancé, aucun fichier écrit.</li>
-      </ul>
+      <dl class="regles">
+        <dt>Refusé pour tous</dt><dd>Push sur <code>main</code> ou <code>master</code>, push forcé, commit sur <code>main</code>, suppression hors du dépôt.</dd>
+        <dt>Réservé à l'agent git</dt><dd>Push, PR, clonage, commandes qui effacent du travail (<code>reset --hard</code>, <code>clean -f</code>…).</dd>
+        <dt>Avec ton accord</dt><dd>Push, création ou fusion de PR, commandes qui effacent du travail.</dd>
+        <dt>En plan seul</dt><dd>Aucun agent lancé, aucun fichier écrit.</dd>
+      </dl>
     </div>
   </aside>
 </div>
@@ -226,14 +234,14 @@
       </label>
     </div>
     <div id="vue-markdown" hidden>
-      <textarea id="markdown-agent" class="mono" rows="16" spellcheck="false"></textarea>
+      <textarea id="markdown-agent" aria-label="Fichier de l'agent" class="mono" rows="16" spellcheck="false"></textarea>
       <p class="discret petit">L'en-tête accepte <code>description</code>, <code>outils</code> et <code>modele</code>.</p>
     </div>
     <p id="erreur-agent" class="erreur-form" hidden></p>
     <div class="actions-form">
-      <button type="button" id="supprimer-agent" class="pilule danger" hidden>Supprimer</button>
+      <button type="button" id="supprimer-agent" class="bouton danger" hidden>Supprimer</button>
       <span class="espace"></span>
-      <button type="button" class="pilule" data-fermer-dialogue>Annuler</button>
+      <button type="button" class="bouton" data-fermer-dialogue>Annuler</button>
       <button type="submit" class="bouton-braise">Enregistrer</button>
     </div>
   </form>
@@ -244,7 +252,18 @@
   <h2 id="titre-claude">CLAUDE.md</h2>
   <p class="discret petit">Les règles du dépôt, lues par tous les agents. Pour les changer, modifie le fichier ou demande-le à un agent.</p>
   <pre id="contenu-claude" class="bloc-code"></pre>
-  <div class="actions-form"><span class="espace"></span><button type="button" class="pilule" data-fermer-dialogue>Fermer</button></div>
+  <div class="actions-form"><span class="espace"></span><button type="button" class="bouton" data-fermer-dialogue>Fermer</button></div>
+</dialog>
+
+<!-- ════════ Nouvelle conversation ════════ -->
+<dialog id="dialogue-nouvelle" aria-labelledby="titre-nouvelle">
+  <h2 id="titre-nouvelle">Nouvelle conversation ?</h2>
+  <p>Le fil de ce dépôt sera effacé et l'agent principal repartira de zéro. Les fichiers et les commits ne changent pas.</p>
+  <div class="actions-form">
+    <span class="espace"></span>
+    <button type="button" class="bouton" data-fermer-dialogue autofocus>Annuler</button>
+    <button type="button" class="bouton danger-plein" id="confirmer-nouvelle">Effacer le fil</button>
+  </div>
 </dialog>
 
 <!-- ════════ Nouveau dépôt ════════ -->
@@ -261,7 +280,7 @@
     <p id="erreur-depot" class="erreur-form" hidden></p>
     <div class="actions-form">
       <span class="espace"></span>
-      <button type="button" class="pilule" data-fermer-dialogue>Annuler</button>
+      <button type="button" class="bouton" data-fermer-dialogue>Annuler</button>
       <button type="submit" class="bouton-braise" id="valider-depot">Ajouter à Forge</button>
     </div>
   </form>
@@ -274,8 +293,11 @@
 </dialog>
 
 <div id="toasts" aria-live="polite"></div>
+<script src="/static/forge-icones.js"></script>
+<script src="/static/forge-couleur.js"></script>
 <script src="/static/forge-scene.js"></script>
 <script src="/static/forge-git.js"></script>
+<script src="/static/forge-markdown.js"></script>
 <script src="/static/forge.js"></script>
 </body>
 </html>
