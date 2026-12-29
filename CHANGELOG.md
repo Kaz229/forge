@@ -1,5 +1,22 @@
 # Journal des versions
 
+## 0.8.0
+
+### Nouveautés
+
+- **Paramètres** (en bas à gauche, ou ⌘,), enregistrés au fur et à mesure :
+  - **Général** : thème, vue à l'ouverture, dossier des dépôts, notifications quand un agent attend ton accord ou quand l'équipe a fini.
+  - **Demandes** : modèle, effort, plafond et plan seul proposés à l'ouverture.
+  - **Garde-fous** : demander, laisser passer ou refuser les push de branche et les PR ; demander ou refuser les commandes qui effacent ; durée d'attente d'un accord.
+  - **Claude** : état de la connexion, commande pour se reconnecter, seuil d'alerte d'usage.
+  - **Données** : taille des fils gardés, effacement d'un fil ou de tous.
+- Chaque dossier de dépôts garde ses propres fils, même si deux dépôts portent le même nom.
+
+### Corrections
+
+- Garde-fous : une commande qui en enchaîne plusieurs est jugée sur la plus stricte des règles ; `git push origin +branche` (push forcé), `--all` et `--mirror` sont refusés.
+- Un site ouvert dans le même navigateur ne peut plus parler aux agents de Forge.
+
 ## 0.7.0
 
 ### Nouveautés

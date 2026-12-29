@@ -34,6 +34,7 @@
       <h2 id="titre-usage">Usage Claude</h2>
       <div id="jauges"><p class="discret petit">S'affiche après le premier échange.</p></div>
     </section>
+    <button type="button" id="ouvrir-parametres"><span data-icone="parametres"></span>Paramètres</button>
   </aside>
 
   <!-- ════════ Centre : l'atelier ════════ -->
@@ -51,10 +52,8 @@
           <button type="button" class="bouton-icone" id="menu-bouton" aria-haspopup="menu" aria-expanded="false" aria-controls="menu-barre" aria-label="Plus d'actions" title="Plus d'actions"><span data-icone="points"></span></button>
           <div id="menu-barre" class="menu" role="menu" aria-label="Actions" hidden>
             <button type="button" role="menuitem" id="voir-claude" disabled><span data-icone="regles"></span>Règles du projet (CLAUDE.md)</button>
-            <button type="button" role="menuitem" id="theme" data-garder><span id="theme-icone"></span><span id="theme-libelle">Thème : automatique</span></button>
             <hr role="separator">
             <button type="button" role="menuitem" id="nouvelle" class="danger" disabled><span data-icone="corbeille"></span>Nouvelle conversation…</button>
-            <p class="version discret">Forge <span id="version"></span></p>
           </div>
         </div>
       </div>
@@ -189,11 +188,12 @@
       <div id="verdict" class="verdict" role="status"></div>
       <h3>Règles</h3>
       <dl class="regles">
-        <dt>Refusé pour tous</dt><dd>Push sur <code>main</code> ou <code>master</code>, push forcé, commit sur <code>main</code>, suppression hors du dépôt.</dd>
+        <dt>Toujours refusé</dt><dd>Push sur <code>main</code> ou <code>master</code>, push forcé, commit sur <code>main</code>, suppression hors du dépôt.</dd>
         <dt>Réservé à l'agent git</dt><dd>Push, PR, clonage, commandes qui effacent du travail (<code>reset --hard</code>, <code>clean -f</code>…).</dd>
-        <dt>Avec ton accord</dt><dd>Push, création ou fusion de PR, commandes qui effacent du travail.</dd>
+        <dt>Selon tes paramètres</dt><dd id="regles-choisies"></dd>
         <dt>En plan seul</dt><dd>Aucun agent lancé, aucun fichier écrit.</dd>
       </dl>
+      <button type="button" class="bouton" id="regler-garde">Changer ces règles</button>
     </div>
   </aside>
 </div>
@@ -245,6 +245,82 @@
       <button type="submit" class="bouton-braise">Enregistrer</button>
     </div>
   </form>
+</dialog>
+
+<!-- ════════ Paramètres : chaque changement est enregistré tout de suite ════════ -->
+<dialog id="parametres" aria-labelledby="titre-parametres">
+  <header>
+    <h2 id="titre-parametres">Paramètres</h2>
+    <button type="button" class="bouton-icone" data-fermer-dialogue aria-label="Fermer"><span data-icone="fermer"></span></button>
+  </header>
+  <div class="onglets petits" role="tablist" aria-label="Paramètres">
+    <button type="button" role="tab" class="onglet" data-parametres="general" aria-selected="true" autofocus>Général</button>
+    <button type="button" role="tab" class="onglet" data-parametres="demandes" aria-selected="false">Demandes</button>
+    <button type="button" role="tab" class="onglet" data-parametres="garde" aria-selected="false">Garde-fous</button>
+    <button type="button" role="tab" class="onglet" data-parametres="claude" aria-selected="false">Claude</button>
+    <button type="button" role="tab" class="onglet" data-parametres="donnees" aria-selected="false">Données</button>
+  </div>
+  <p id="erreur-parametres" class="note probleme" role="alert" hidden></p>
+  <div class="corps-parametres">
+    <section id="param-general">
+      <label class="reglage"><span><b>Thème</b><small>Retenu pour ce navigateur seulement.</small></span>
+        <select id="choix-theme"><option value="auto">automatique</option><option value="clair">clair</option><option value="sombre">sombre</option></select></label>
+      <label class="reglage"><span><b>Vue à l'ouverture</b><small>Ce que tu vois en arrivant sur Forge.</small></span>
+        <select data-reglage="vue"><option value="reprendre">la dernière ouverte</option><option value="fil">Fil</option><option value="forge">La forge</option><option value="historique">Historique git</option></select></label>
+      <form id="form-racine" class="reglage pleine">
+        <label for="champ-racine"><b>Dossier des dépôts</b><small id="aide-racine">Forge y cherche les dépôts git, sur deux niveaux.</small></label>
+        <div class="champ-bouton"><input id="champ-racine" class="mono" spellcheck="false" autocomplete="off"><button type="submit" class="bouton">Changer</button></div>
+      </form>
+      <label class="reglage"><span><b>Prévenir quand un agent attend ton accord</b><small>Une notification du navigateur, si Forge n'est pas à l'écran.</small></span>
+        <span class="interrupteur"><input type="checkbox" data-reglage="notifier_accord"><span class="glissiere"></span></span></label>
+      <label class="reglage"><span><b>Prévenir quand l'équipe a fini</b><small>Même chose, à la fin de chaque demande.</small></span>
+        <span class="interrupteur"><input type="checkbox" data-reglage="notifier_fin"><span class="glissiere"></span></span></label>
+      <p class="discret petit">Forge <span id="version"></span></p>
+    </section>
+    <section id="param-demandes" hidden>
+      <p class="aide">Ce que la zone de saisie propose à l'ouverture. Tu peux toujours changer pour une seule demande.</p>
+      <label class="reglage"><span><b>Modèle de l'agent principal</b><small>Sonnet suffit presque toujours. Opus coûte deux fois plus.</small></span>
+        <select data-reglage="modele"><option value="sonnet">Sonnet</option><option value="opus">Opus</option><option value="haiku">Haiku</option></select></label>
+      <label class="reglage"><span><b>Effort de réflexion</b><small>Plus bas : plus rapide et moins cher.</small></span>
+        <select data-reglage="effort"><option value="low">bas</option><option value="medium">normal</option><option value="high">élevé</option></select></label>
+      <label class="reglage"><span><b>Plafond par demande</b><small>L'échange s'arrête si son coût estimé le dépasse.</small></span>
+        <select data-reglage="plafond"><option value="">aucun</option><option value="0.5">0,50 $</option><option value="1">1 $</option><option value="2.5">2,50 $</option><option value="5">5 $</option></select></label>
+      <label class="reglage"><span><b>Commencer par un plan</b><small>L'agent principal propose, et tu lances.</small></span>
+        <span class="interrupteur"><input type="checkbox" data-reglage="plan_seul"><span class="glissiere"></span></span></label>
+      <p class="discret petit">Le modèle des autres agents se choisit dans leur fiche, onglet Équipe.</p>
+    </section>
+    <section id="param-garde" hidden>
+      <label class="reglage"><span><b>Pousser une branche</b><small>« Laisser passer » vaut pour un push simple d'une branche. Le reste demande toujours.</small></span>
+        <select data-reglage="push"><option value="demander">me demander</option><option value="passer">laisser passer</option><option value="refuser">toujours refuser</option></select></label>
+      <label class="reglage"><span><b>Ouvrir ou fermer une PR</b><small>Fusionner une PR demande toujours ton accord.</small></span>
+        <select data-reglage="pr"><option value="demander">me demander</option><option value="passer">laisser passer</option><option value="refuser">toujours refuser</option></select></label>
+      <label class="reglage"><span><b>Effacer du travail non commité</b><small>Par exemple git reset --hard ou git clean.</small></span>
+        <select data-reglage="effacer"><option value="demander">me demander</option><option value="refuser">toujours refuser</option></select></label>
+      <label class="reglage"><span><b>Attendre ta réponse</b><small>Sans réponse, la commande est refusée.</small></span>
+        <select data-reglage="delai_accord_min"><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 heure</option></select></label>
+      <div class="toujours"><b>Toujours refusé, sans réglage possible</b>
+        <p>Pousser ou commiter sur <code>main</code> ou <code>master</code>, forcer un push, supprimer hors du dépôt. Seul l'agent git touche à GitHub.</p></div>
+    </section>
+    <section id="param-claude" hidden>
+      <div id="connexion-claude" aria-live="polite"></div>
+      <label class="reglage"><span><b>M'alerter quand l'usage atteint</b><small>Un message, et la jauge passe en braise.</small></span>
+        <select data-reglage="alerte_usage"><option value="">jamais</option><option value="50">50 %</option><option value="70">70 %</option><option value="80">80 %</option><option value="90">90 %</option></select></label>
+    </section>
+    <section id="param-donnees" hidden>
+      <p class="aide">Les fils de discussion restent sur ta machine, dans <span id="dossier-donnees" class="mono"></span>. Les effacer ne touche ni aux fichiers des dépôts, ni aux commits.</p>
+      <ul id="liste-donnees"></ul>
+      <div class="actions-form"><span id="total-donnees" class="discret petit"></span><span class="espace"></span><button type="button" class="bouton danger" id="effacer-tout">Effacer tous les fils</button></div>
+    </section>
+  </div>
+</dialog>
+
+<!-- ════════ Effacer des fils ════════ -->
+<dialog id="dialogue-effacer" aria-labelledby="titre-effacer">
+  <h2 id="titre-effacer"></h2>
+  <p>La discussion et ses points de retour seront perdus. Les fichiers et les commits ne changent pas.</p>
+  <div class="actions-form"><span class="espace"></span>
+    <button type="button" class="bouton" data-fermer-dialogue autofocus>Annuler</button>
+    <button type="button" class="bouton danger-plein" id="confirmer-effacer">Effacer</button></div>
 </dialog>
 
 <!-- ════════ CLAUDE.md ════════ -->
@@ -299,5 +375,6 @@
 <script src="/static/forge-git.js"></script>
 <script src="/static/forge-markdown.js"></script>
 <script src="/static/forge.js"></script>
+<script src="/static/forge-parametres.js"></script>
 </body>
 </html>

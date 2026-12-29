@@ -4,20 +4,26 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
+import os
+import shutil
+import subprocess
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
+import claude_agent_sdk
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, equipe, synchro
+from . import __version__, equipe, reglages, synchro
 from .atelier import Atelier
-from .depots import branche_courante, changements, detail_commit, historique_git, lire_claude_md, nouveau_depot, racine, trouver_depots
+from .depots import RACINE_PAR_DEFAUT, branche_courante, changements, detail_commit, historique_git, lire_claude_md, nouveau_depot, racine, trouver_depots
 from .garde import verifier_commande
-from .historique import Journal, Sessions, dossier_donnees
+from .historique import Journal, Sessions, dossier_donnees, resume_donnees
 
 WEB = Path(__file__).parent / "web"
 
@@ -47,13 +53,22 @@ def _noter_usage(evenement: dict[str, Any]) -> None:
 
 
 # ——— Une salle par dépôt : l'atelier, son journal et les pages connectées ———
+def _cle(depot: str) -> str:
+    """Le nom sous lequel ranger le fil d'un dépôt. Deux racines peuvent avoir un dépôt du même nom."""
+    base = racine().resolve()
+    if base == RACINE_PAR_DEFAUT.resolve():
+        return depot
+    return f"{base.name}-{hashlib.sha256(str(base).encode()).hexdigest()[:6]}/{depot}"
+
+
 class Salle:
     def __init__(self, depot: str, chemin: Path) -> None:
         self.depot = depot
-        self.journal = Journal(depot)
+        self.cle = _cle(depot)
+        self.journal = Journal(self.cle)
         self.pages: set[WebSocket] = set()
         self.atelier = Atelier(chemin, equipe.charger_equipe(depot=depot))
-        self.atelier.session_id = Sessions().lire(depot)
+        self.atelier.session_id = Sessions().lire(self.cle)
         self.atelier.cumul = self.journal.cumul if self.atelier.session_id else 0.0
         self.atelier.emettre = self.diffuser
         self.tache: asyncio.Task | None = None
@@ -73,6 +88,15 @@ class Salle:
             except Exception:  # page fermée : on continue sans elle
                 self.pages.discard(page)
 
+    async def oublier(self) -> None:
+        """Efface le fil et la conversation Claude ; les fichiers du dépôt ne bougent pas."""
+        if self.travaille:
+            await self.atelier.arreter()
+        await self.atelier.fermer()
+        Sessions().ecrire(self.cle, None)
+        self.journal.vider()
+        await self.diffuser({"type": "nouvelle"})
+
     def lancer(
         self, texte: str, plan_seul: bool, plafond: float | None, modele: str | None = None, effort: str | None = None,
     ) -> None:
@@ -82,7 +106,7 @@ class Salle:
             except Exception as erreur:  # on remonte tout à la page plutôt que de couper
                 await self.diffuser({"type": "erreur", "message": str(erreur)})
             finally:
-                Sessions().ecrire(self.depot, self.atelier.session_id)
+                Sessions().ecrire(self.cle, self.atelier.session_id)
 
         self.tache = asyncio.create_task(travailler())
 
@@ -121,7 +145,81 @@ def etat(depot: str | None = None) -> dict:
         "outils": equipe.OUTILS_CONNUS,
         "modeles": equipe.MODELES,
         "usage": list(usage_claude.values()),
+        "reglages": reglages.lire(),
     }
+
+
+# ——— Paramètres ———
+@app.get("/api/reglages")
+def voir_reglages() -> dict:
+    return {
+        "reglages": reglages.lire(),
+        "racine": str(racine()),
+        "racine_imposee": bool(os.environ.get("FORGE_RACINE")),
+        "racine_defaut": str(RACINE_PAR_DEFAUT),
+    }
+
+
+@app.put("/api/reglages")
+async def changer_reglages(changes: dict) -> dict:
+    avant = racine().resolve()
+    if "racine" in changes and any(s.travaille for s in salles.values()):
+        raise HTTPException(409, "Des agents travaillent : attends qu'ils aient fini pour changer de dossier.")
+    try:
+        reglages.modifier(changes)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
+    if racine().resolve() != avant:  # d'autres dépôts : on repart de salles neuves, les fils restent gardés
+        for salle in list(salles.values()):
+            await salle.atelier.deconnecter()
+        salles.clear()
+    return voir_reglages()
+
+
+def _connexion_claude() -> dict:
+    """Ce que Claude Code dit de la connexion (celui que le SDK embarque, donc celui des agents)."""
+    embarque = Path(claude_agent_sdk.__file__).parent / "_bundled" / "claude"
+    programme = str(embarque) if embarque.exists() else shutil.which("claude")
+    if not programme:
+        return {"connecte": False, "probleme": "Claude Code est introuvable."}
+    try:
+        r = subprocess.run([programme, "auth", "status"], capture_output=True, text=True, timeout=20)
+        d = json.loads(r.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return {"connecte": False, "probleme": "Claude Code ne répond pas."}
+    return {
+        "connecte": bool(d.get("loggedIn")), "compte": d.get("email"), "formule": d.get("subscriptionType"),
+        "expire": d.get("loginExpiresAt"),
+    }
+
+
+@app.get("/api/claude")
+def voir_claude() -> dict:
+    return _connexion_claude()
+
+
+@app.get("/api/donnees")
+def voir_donnees() -> dict:
+    fils = resume_donnees()
+    return {"dossier": str(dossier_donnees()), "fils": fils, "octets": sum(f["octets"] for f in fils)}
+
+
+@app.delete("/api/donnees")
+async def effacer_donnees(cle: str | None = None) -> dict:
+    """Efface le fil `cle`, ou tous les fils. Refuse si un agent concerné travaille."""
+    visees = [f["cle"] for f in resume_donnees() if cle is None or f["cle"] == cle]
+    if cle is not None and not visees:
+        raise HTTPException(404, "Ce fil n'existe plus.")
+    ouvertes = {s.cle: s for s in salles.values()}
+    if any(c in ouvertes and ouvertes[c].travaille for c in visees):
+        raise HTTPException(409, "Des agents travaillent sur ce dépôt : arrête-les d'abord.")
+    for c in visees:
+        if c in ouvertes:
+            await ouvertes[c].oublier()
+        else:
+            Sessions().ecrire(c, None)
+            Journal(c).vider()
+    return voir_donnees()
 
 
 @app.post("/api/depots")
@@ -180,7 +278,7 @@ def simuler_garde(donnees: dict) -> dict:
     branche = str(donnees.get("branche") or "")
     if not branche and donnees.get("depot"):
         branche = branche_courante(_chemin(str(donnees["depot"])))
-    decision = verifier_commande(commande, branche or "main", agent)
+    decision = verifier_commande(commande, branche or "main", agent, reglages.lire())
     if decision is None:
         return {"issue": "passe", "raison": "Rien ne s'y oppose : la commande passe sans rien demander.", "branche": branche}
     return {"issue": decision.issue, "raison": decision.raison, "branche": branche}
@@ -243,6 +341,11 @@ async def supprimer_agent(nom: str, portee: str = "commune", depot: str | None =
 # ——— Discussion ———
 @app.websocket("/ws")
 async def discussion(ws: WebSocket, depot: str) -> None:
+    # Un site ouvert dans le même navigateur peut viser localhost : seule la page de Forge a le droit de parler aux agents.
+    origine = ws.headers.get("origin")
+    if origine and urlsplit(origine).netloc != ws.headers.get("host"):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     try:
         salle = _salle(depot)
@@ -284,12 +387,7 @@ async def discussion(ws: WebSocket, depot: str) -> None:
                 except Exception as erreur:
                     await ws.send_json({"type": "erreur", "message": f"Retour impossible : {erreur}"})
             elif genre == "nouvelle":
-                if salle.travaille:
-                    await atelier.arreter()
-                await atelier.fermer()
-                Sessions().ecrire(depot, None)
-                salle.journal.vider()
-                await salle.diffuser({"type": "nouvelle"})
+                await salle.oublier()
     except WebSocketDisconnect:
         pass  # le travail continue sans la page ; elle retrouvera le fil en revenant
     finally:

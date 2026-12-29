@@ -21,6 +21,7 @@ const etat = {
   accords: new Map(),        // id → demande d'accord sans réponse
   dernierLocuteur: null,
   charge: false, erreurServeur: false, nbActifs: 0,
+  reglages: null,            // paramètres enregistrés (forge-parametres.js)
 };
 const OUTILS_ECRITURE = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 const PROTEGEES = ["main", "master"];
@@ -84,9 +85,6 @@ function appliquerTheme(theme) {
   if (!THEMES[theme]) theme = "auto";
   document.documentElement.dataset.theme = theme;
   localStorage.setItem("forge-theme", theme);
-  $("#theme-libelle").textContent = `Thème : ${THEMES[theme]}`;
-  $("#theme").title = "Cliquer pour changer de thème";
-  $("#theme-icone").innerHTML = icone(theme);
 }
 function themeSuivant() {
   const ordre = Object.keys(THEMES);
@@ -243,7 +241,7 @@ function afficherUsage() {
   const fenetres = [...etat.usage.values()].sort((a, b) => ordre.indexOf(a.fenetre) - ordre.indexOf(b.fenetre));
   for (const u of fenetres) {
     const pct = u.utilisation == null ? null : Math.round(u.utilisation * 100);
-    const alerte = u.statut === "rejected" || (pct ?? 0) >= 80;
+    const alerte = u.statut === "rejected" || (pct ?? 0) >= (etat.reglages?.alerte_usage || 101);
     const el = document.createElement("div");
     el.className = "jauge" + (alerte ? " alerte" : "");
     el.innerHTML = `
@@ -623,7 +621,7 @@ function recevoir(ev) {
       break;
     case "accord":
       etat.accords.set(ev.id, ev);
-      if (!etat.rejeu) { majAccords(); statut("en attente de ton accord", true); }
+      if (!etat.rejeu) { majAccords(); statut("en attente de ton accord", true); notifier("notifier_accord", `${ev.agent} attend ton accord`, ev.raison); }
       return;
     case "accord_rendu": {
       const demande = etat.accords.get(ev.id);
@@ -638,6 +636,7 @@ function recevoir(ev) {
     case "usage":
       etat.usage.set(ev.fenetre, ev);
       afficherUsage();
+      alerterUsage(ev);
       return;
     case "estimation": {
       const est = $("#estimation");
@@ -662,6 +661,7 @@ function recevoir(ev) {
     }
     case "repos":
       finTravail();
+      notifier("notifier_fin", `L'équipe a fini sur ${etat.courant}`, "Sa réponse t'attend dans le fil.");
       rafraichirEtat().catch(() => {});
       rafraichirChangements();
       if (etat.vueCentre === "historique") chargerHistorique();
@@ -1075,6 +1075,7 @@ function elementsPalette() {
     { genre: "action", nom: "Tester une commande (garde-fous)", faire: () => montrerDroite("garde") },
     { genre: "action", nom: "Lire le CLAUDE.md", faire: voirClaude, si: () => etat.courant },
     { genre: "action", nom: "Basculer « Plan seul »", faire: () => $("#plan-seul").click() },
+    { genre: "action", nom: "Paramètres", detail: "⌘,", faire: () => ouvrirParametres() },
     { genre: "action", nom: "Changer de thème", faire: themeSuivant },
     { genre: "vue", nom: "Fil de discussion", faire: () => vueCentre("fil") },
     { genre: "vue", nom: "La forge", detail: "l'équipe au travail", faire: () => vueCentre("forge") },
@@ -1209,6 +1210,12 @@ async function rafraichirEtat() {
   Object.assign(etat, { depots: d.depots, equipe: d.equipe, outils: d.outils, modeles: d.modeles, racine: d.racine, charge: true, erreurServeur: false });
   for (const u of d.usage) etat.usage.set(u.fenetre, u);
   $("#version").textContent = d.version;
+  const premier = !etat.reglages;
+  if (!$("#parametres").open) recevoirReglages(d.reglages);
+  if (premier) {
+    appliquerDepart();
+    if (d.reglages.vue !== "reprendre") vueCentre(d.reglages.vue);
+  }
   afficherDepots();
   afficherEquipe();
   afficherUsage();
@@ -1218,12 +1225,7 @@ async function rafraichirEtat() {
 // ——— Branchements ———
 $("#filtre").addEventListener("input", afficherDepots);
 $("#saisie").addEventListener("submit", envoyer);
-for (const id of ["modele", "effort"]) {
-  const choix = $(`#${id}`);
-  const garde = localStorage.getItem(`forge-${id}`);
-  if (garde && [...choix.options].some((o) => o.value === garde)) choix.value = garde;
-  choix.addEventListener("change", () => { localStorage.setItem(`forge-${id}`, choix.value); afficherEquipe(); });
-}
+$("#modele").addEventListener("change", afficherEquipe); // pour cette page seulement ; le défaut est dans les paramètres
 $("#texte").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) envoyer(e); });
 $("#stop").addEventListener("click", () => etat.ws?.send(JSON.stringify({ type: "stop" })));
 $("#nouvelle").addEventListener("click", () => $("#dialogue-nouvelle").showModal());
@@ -1232,15 +1234,17 @@ $("#confirmer-nouvelle").addEventListener("click", () => {
   etat.ws?.send(JSON.stringify({ type: "nouvelle" }));
 });
 // Réglages de l'échange : tiroir sous le champ sur mobile, pastille quand ils s'écartent des valeurs par défaut.
-const majPointReglages = () => { $("#point-reglages").hidden = !($("#plan-seul").checked || $("#plafond").value); };
+function majPointReglages() {
+  const r = etat.reglages;
+  $("#point-reglages").hidden = !r || ($("#plan-seul").checked === r.plan_seul && $("#plafond").value === versChamp(r.plafond) && $("#modele").value === r.modele && $("#effort").value === r.effort);
+}
 // Le panneau reste ouvert au clic ailleurs (pour ne pas gêner la saisie) ; Échap le ferme et rend le focus au bouton.
 const basculerReglages = (ouvert) => {
   $("#reglages").classList.toggle("ouvert", ouvert);
   $("#ouvrir-reglages").setAttribute("aria-expanded", String(ouvert));
 };
 $("#ouvrir-reglages").addEventListener("click", () => basculerReglages(!$("#reglages").classList.contains("ouvert")));
-for (const id of ["plan-seul", "plafond"]) $(`#${id}`).addEventListener("change", majPointReglages);
-$("#theme").addEventListener("click", themeSuivant);
+for (const id of ["plan-seul", "plafond", "modele", "effort"]) $(`#${id}`).addEventListener("change", majPointReglages);
 $("#voir-claude").addEventListener("click", voirClaude);
 $("#voir-changements").addEventListener("click", basculerDroite);
 $("#rafraichir-changements").addEventListener("click", rafraichirChangements);
@@ -1291,6 +1295,7 @@ afficherPoints();
 etat.compteurs = compteursVides();
 if (!localStorage.getItem("forge-depot")) afficherAccueil(); // sinon : le dépôt repris l'affichera
 vueCentre(["fil", "forge", "historique"].includes(localStorage.getItem("forge-vue")) ? localStorage.getItem("forge-vue") : "fil");
+function demarrer() {
 rafraichirEtat().then(() => {
   const dernier = localStorage.getItem("forge-depot");
   const reprise = dernier && etat.depots.some((d) => d.id === dernier);
@@ -1304,3 +1309,5 @@ rafraichirEtat().then(() => {
   afficherAccueil();
   toast(`Serveur injoignable : ${err.message}`, true);
 });
+}
+window.addEventListener("DOMContentLoaded", demarrer); // après forge-parametres.js
